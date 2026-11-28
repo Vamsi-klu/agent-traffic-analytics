@@ -5,7 +5,9 @@ agentcake/store.py prune).
 
 Deleting the id of one tab session deletes every tab session of its visit and the visit's row, in the database, in
 the backups and in the log; so does the visit's own id (a browser session id names no tab session); another visit
-stays as it was. Retention deletes a visit once its last tab session is older than the retention, never part of one.
+stays as it was. The replay page deletes exactly the visit it shows ({"visit": id}); an id from the command line also
+names the sessions the collector cut from that tab, which can be later visits. Retention deletes a visit once its last
+tab session is older than the retention, never part of one. The backups' part: test_delete_backups.py.
 """
 import json
 import os
@@ -23,8 +25,30 @@ from agentcake import delete, paths, store, streams  # noqa: E402
 from agentcake.storage_config import SETTINGS, ms_from_days  # noqa: E402
 from agentcake.units import MS_PER_DAY  # noqa: E402
 
+IDLE_MS = 40 * MINUTE_MS  # more than the 30 minutes after which a tab's next activity is another session and visit
+REFUSE = ("CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions "  # a backup that cannot be cleaned, until dropped
+          "BEGIN SELECT RAISE(ABORT, 'backup deletion failed'); END")
 
-class Delete(JoinCase):
+
+class BackupCopies:
+    """Copies of the test's database in backups/, as `agentcake migrate` and the 0.6.2 upgrade make them."""
+
+    def backup_path(self, name="cake-backup.db"):
+        folder = os.path.join(paths.home(), SETTINGS["backup_dir"])
+        os.makedirs(folder, exist_ok=True)
+        return os.path.join(folder, name)
+
+    def backup_copy(self, name="cake-backup.db"):
+        backup = self.backup_path(name)
+        self.con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        shutil.copyfile(paths.db_file(), backup)
+        return backup
+
+
+class DeleteCase(BackupCopies, JoinCase):
+    """Three visits: tabs 1 and 2 joined by the collector (named by tab 1), tabs 3 and 4 named by their browser
+    session id BS, and tab 5, another visitor's."""
+
     def setUp(self):
         super().setUp()
         self.send(tab(1), T0)  # tabs 1 and 2: one visit the collector joined
@@ -35,9 +59,9 @@ class Delete(JoinCase):
         self.assertEqual(self.grouping(), [[tab(1), tab(2)], [tab(3), tab(4)], [tab(5)]])
         self.con.commit()
 
-    def deleted(self, ids):
+    def deleted(self, ids, **how):
         self.con.close()
-        result = delete.delete_sessions(ids)
+        result = delete.delete_sessions(ids, **how)
         self.con = store.db()
         self.addCleanup(self.con.close)
         return result
@@ -45,6 +69,8 @@ class Delete(JoinCase):
     def left(self):
         return sorted(session for (session,) in self.rows("SELECT id FROM sessions"))
 
+
+class Delete(DeleteCase):
     def test_one_tab_sessions_id_deletes_its_whole_visit(self):
         result = self.deleted([tab(2)])
         self.assertEqual(sorted(item["id"] for item in result["sessions"]), [tab(1), tab(2)])
@@ -75,7 +101,7 @@ class Delete(JoinCase):
         self.assertEqual(api.get("/api/sessions", range="all").body["total"], 3)
         before = api.get("/api/overview", range="all").body
 
-        removed = api.post("/api/delete", {"sessions": [detail["session"]["id"]]})
+        removed = api.post("/api/delete", {"visit": detail["session"]["id"]})  # what the replay page sends
         self.assertEqual(removed.status, 200, removed.body)
         self.assertEqual({item["id"] for item in removed.body["sessions"] if item["found"]}, {tab(3), tab(4)})
         for url in (canonical, older_url, f"/api/session/{tab(3)}"):
@@ -107,88 +133,6 @@ class Delete(JoinCase):
         self.assertEqual(sorted(item["id"] for item in found["sessions"]), [tab(3), tab(4)])
         self.assertEqual(self.left(), [tab(1), tab(2), tab(3), tab(4), tab(5)])
 
-    def backup_path(self):
-        folder = os.path.join(paths.home(), SETTINGS["backup_dir"])
-        os.makedirs(folder, exist_ok=True)
-        return os.path.join(folder, "cake-backup.db")
-
-    def backup_copy(self):
-        backup = self.backup_path()
-        self.con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        shutil.copyfile(paths.db_file(), backup)
-        return backup
-
-    def test_the_backups_lose_the_visits_rows_too(self):
-        backup = self.backup_copy()
-        # The backup has a tab the live collector has since moved to another visit.
-        with closing(sqlite3.connect(backup)) as old:
-            old.execute("UPDATE session_web SET visit_id=? WHERE session_id=?", (BS, tab(5)))
-            old.commit()
-        result = self.deleted([BS])
-        self.assertGreater(result["backups"][0]["rows"], 0)
-        copy = sqlite3.connect(backup)
-        try:
-            self.assertEqual(copy.execute("SELECT COUNT(*) FROM visits WHERE id=?", (BS,)).fetchone()[0], 0)
-            self.assertEqual(copy.execute("SELECT COUNT(*) FROM sessions WHERE id IN (?, ?)", (tab(3), tab(4)))
-                             .fetchone()[0], 0)
-            self.assertEqual(copy.execute("SELECT id FROM sessions WHERE id=?", (tab(5),)).fetchone(), (tab(5),))
-            self.assertEqual(copy.execute("SELECT COUNT(*) FROM visits").fetchone()[0], 2, "the others stay")
-        finally:
-            copy.close()
-
-    def test_retry_cleans_the_backed_up_visit_and_its_tab_log_lines_after_an_interrupted_delete(self):
-        backup = self.backup_copy()
-        original_log = f"visit {BS}\nfirst tab {tab(3)}\nsecond tab {tab(4)}\nother tab {tab(5)}\n"
-        with open(paths.log_file(), "w") as log:
-            log.write(original_log)
-        with closing(sqlite3.connect(backup)) as copy:
-            copy.execute("CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions "
-                         "BEGIN SELECT RAISE(ABORT, 'backup deletion failed'); END")
-        api = Client()
-        payload = {"sessions": [BS]}
-        first = api.post("/api/delete", payload)
-        self.assertEqual(first.status, 500, first.body)
-        self.assertIn("backup deletion failed", first.body["error"])
-        self.assertEqual(api.get(f"/api/session/{BS}").status, 404)
-        self.assertEqual(self.left(), [tab(1), tab(2), tab(5)])
-        with closing(sqlite3.connect(backup)) as copy:
-            self.assertEqual(copy.execute("SELECT session_id FROM session_web WHERE visit_id=? ORDER BY session_id",
-                                          (BS,)).fetchall(), [(tab(3),), (tab(4),)])
-            copy.execute("DROP TRIGGER refuse_delete")
-        preview = delete.preview([BS])
-        self.assertGreater(preview["backups"][0]["rows"], 1, "the backup still contains the tab sessions")
-        self.assertEqual(preview["log_lines"], 3)
-        with open(paths.log_file()) as log:
-            self.assertEqual(log.read(), original_log)
-        second = api.post("/api/delete", payload)
-        self.assertEqual(second.status, 200, second.body)
-        self.assertEqual(second.body["backups"][0]["rows"], preview["backups"][0]["rows"])
-        self.assertEqual(second.body["log_lines"], preview["log_lines"])
-        with closing(sqlite3.connect(backup)) as copy:
-            for (table,) in copy.execute(store.SESSION_TABLES).fetchall():
-                self.assertEqual(copy.execute(f"SELECT session_id FROM {table} WHERE session_id IN (?, ?)",
-                                              (tab(3), tab(4))).fetchall(), [], table)
-            self.assertEqual(copy.execute("SELECT id FROM sessions ORDER BY id").fetchall(),
-                             [(tab(1),), (tab(2),), (tab(5),)])
-            self.assertEqual(copy.execute("SELECT id FROM visits ORDER BY id").fetchall(), [(tab(1),), (tab(5),)])
-        with open(paths.log_file()) as log:
-            self.assertEqual(log.read(), f"other tab {tab(5)}\n")
-
-    def test_an_older_backup_without_visit_columns_still_deletes_a_matching_id(self):
-        self.deleted([BS])
-        backup = self.backup_path()
-        with closing(sqlite3.connect(backup)) as copy:
-            copy.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY)")
-            copy.execute("CREATE TABLE session_web (session_id TEXT PRIMARY KEY)")
-            copy.executemany("INSERT INTO sessions VALUES (?)", [(BS,), (tab(5),)])
-            copy.executemany("INSERT INTO session_web VALUES (?)", [(BS,), (tab(5),)])
-            copy.commit()
-        self.assertEqual(delete.preview([BS])["backups"][0]["rows"], 2)
-        self.assertEqual(self.deleted([BS])["backups"][0]["rows"], 2)
-        with closing(sqlite3.connect(backup)) as copy:
-            self.assertEqual(copy.execute("SELECT id FROM sessions").fetchall(), [(tab(5),)])
-            self.assertEqual(copy.execute("SELECT session_id FROM session_web").fetchall(), [(tab(5),)])
-
     def test_the_log_loses_the_lines_naming_the_visit(self):
         with open(paths.log_file(), "w") as log:
             log.write(f"error in {BS}\nanother line\nerror in {tab(4)}\n")
@@ -196,6 +140,61 @@ class Delete(JoinCase):
         self.assertEqual(result["log_lines"], 2)
         with open(paths.log_file()) as log:
             self.assertEqual(log.read(), "another line\n")
+
+
+class OneTabTwoVisits(BackupCopies, JoinCase):
+    """One tab whose script kept its id through a long idle (an older cake.js, or a copy a site serves itself): the
+    collector cut its later activity into another session, which is another visit."""
+
+    def setUp(self):
+        super().setUp()
+        self.send(tab(1), T0)
+        self.send(tab(1), T0 + IDLE_MS)
+        self.con.commit()
+        self.first = self.visit_of(tab(1))
+        self.later = next(visit for visit in self.visits() if visit != self.first)
+
+    def test_the_replay_page_deletes_only_the_visit_it_shows(self):
+        api = Client()
+        shown = api.get(f"/api/session/{self.first}").body["session"]["id"]
+        answer = api.post("/api/delete", {"visit": shown})
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assertEqual([item["id"] for item in answer.body["sessions"]], [tab(1)])
+        self.assertEqual(sorted(self.visits()), [self.later], "the later visit of the same tab stays")
+        self.assertEqual(api.get(f"/api/session/{self.later}").status, 200)
+
+    def test_a_tab_id_from_the_command_line_still_names_every_session_cut_from_it(self):
+        self.con.close()
+        result = delete.delete_sessions([tab(1)])
+        self.con = store.db()
+        self.addCleanup(self.con.close)
+        self.assertEqual(len(result["sessions"]), 2)
+        self.assertEqual(self.rows("SELECT id FROM visits"), [])
+
+    def test_the_command_finishing_a_replay_pages_deletion_keeps_the_later_visit(self):
+        """The replay page deleted the first visit and a backup stopped it; `agentcake delete --session <the id the page
+        showed>` finishes that deletion, the one the database keeps, and names no later session of the tab."""
+        stuck = self.backup_copy("cake-1.db")
+        with closing(sqlite3.connect(stuck)) as backup:
+            backup.execute(REFUSE)
+            backup.commit()
+        api = Client()
+        shown = api.get(f"/api/session/{self.first}").body["session"]["id"]
+        self.assertEqual(api.post("/api/delete", {"visit": shown}).status, 200)
+        with closing(sqlite3.connect(stuck)) as backup:
+            backup.execute("DROP TRIGGER refuse_delete")
+            backup.commit()
+        self.con.close()
+        result = delete.delete_sessions([shown])
+        self.con = store.db()
+        self.addCleanup(self.con.close)
+        self.assertEqual(sorted(self.visits()), [self.later], "the later visit of the same tab stays")
+        self.assertTrue(result["backups"][0]["cleaned"])
+        live = sorted(session for (session,) in self.rows("SELECT id FROM sessions"))
+        with closing(sqlite3.connect(stuck)) as backup:
+            self.assertEqual(sorted(sid for (sid,) in backup.execute("SELECT id FROM sessions")), live,
+                             "the backup lost the first visit, and only it")
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM deletions"), [(0,)], "finished: nothing kept")
 
 
 class Retention(JoinCase):

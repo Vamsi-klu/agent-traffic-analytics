@@ -16,6 +16,8 @@ facts back from its own text (reasons_past.py), else keeps the text it was given
                        when origin (the replay's start) is given
     reasons(), judging() -> reasons.json and judging.en.json as dicts
     class_rule(name) -> how a class of verdict.py is decided (judging.en.json "classes"), {name} the product's name
+    agent_parts(found) -> LabelParts(name, operator, form) of what the pages call a verdict's agent or bot
+    agent_label(found) -> that label, from what the verdict keeps: its parts joined
 
 Facts are plain values (they are kept as JSON). A few name a phrase instead of holding words, and are put into words
 with it:
@@ -48,6 +50,7 @@ endpoint, which also sees the visitor's address) or "server" (the site's server 
 tone is how the interface marks a reason: "agent", "human" or "none" (a fact for neither).
 """
 import string
+from collections import namedtuple
 
 from agentcake import datafiles
 from agentcake.detect import env_rules, markers, webbotauth
@@ -66,6 +69,8 @@ RULES_BASIS, RULES_ONE, RULES_UNNAMED = "rules", "rules_one", "rules_unnamed"  #
 MOMENTS = {"behavior.handoff": ("at",), "behavior.indicator": ("from_ms", "to_ms"),
            "behavior.indicator-tail": ("from_ms", "to_ms", "until_ms")}
 SECONDS_FACTS = frozenset({"at"})  # moment facts kept in whole seconds from the visit's start (the others in ms)
+INFRASTRUCTURE = "infrastructure"  # attribute.py's category of an operator's published agent range
+LabelParts = namedtuple("LabelParts", "name operator form")  # what agent_label joins
 
 
 def reasons():
@@ -80,6 +85,32 @@ def class_rule(name):
     """The sentence on how a class is decided, with {name}, the product's name, filled in as the pages' build fills
     judging.en.json's words (web/vite.config.ts)."""
     return judging()["classes"][name]["how"].replace(PRODUCT_NAME, product()["name"])
+
+
+def agent_parts(found):
+    """LabelParts(name, operator, form) of what the pages call a verdict's agent or bot, from what the verdict keeps
+    (judging.py DETAIL; {} when it kept nothing): its name; without one, the operator whose published agent range the
+    visit came from; and the form written after either, or after Unnamed (a judging.en.json names.kinds key), else
+    None. A named agent's form is the one the rule that named it gives, else the one its list entry's kind says, and
+    only a product that comes in more than one form (names.forms) shows it; without a name, it is what the evidence
+    shows: after an operator, the form its traces show; else the agent's category, when it is one of names.kinds."""
+    names = judging()["names"]
+    kinds, name = names["kinds"], found.get("display_name")
+    if name:
+        form = found.get("form") or names["forms"]["kinds"].get(found.get("kind"))
+        return LabelParts(name, None, form if name in names["forms"]["products"] and form in kinds else None)
+    operator = found.get("operator") if found.get("category") == INFRASTRUCTURE else None
+    seen = found.get("form") if operator else found.get("category")
+    return LabelParts(None, operator, seen if seen in kinds else None)
+
+
+def agent_label(found):
+    """What the pages call a verdict's agent or bot (agent_parts): its name, the operator or Unnamed, then its form:
+    "Claude in Chrome", "Muse · Cloud browser", "OpenAI", "OpenAI · Cloud browser", "Unnamed · Automated browser"."""
+    names = judging()["names"]
+    parts = agent_parts(found)
+    first = parts.name or parts.operator or names["unnamed"]["label"]
+    return names["separator"].join((first, names["kinds"][parts.form]["label"])) if parts.form else first
 
 
 class _Facts(dict):

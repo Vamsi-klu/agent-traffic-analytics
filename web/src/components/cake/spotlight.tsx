@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import type { Overview } from "@/data/types"
 import { integer, percent } from "@/lib/format"
-import { TAXONOMY, UNNAMED } from "@/lib/taxonomy"
+import { agentAbout, avatarName } from "@/lib/taxonomy"
 import { WORDS } from "@/lib/words"
 import { AgentAvatar } from "./avatar"
 import { Hint, InfoTip } from "./bits"
@@ -43,15 +43,15 @@ export function Spotlight({ overview }: { overview: Overview }) {
           </div>
           <div className="flex items-center gap-2"><h3 id="spot-title" className="text-lg font-semibold minimal:text-base">{WORDS.actedForHuman}</h3><InfoTip label={WORDS.agentSessions} lines={WORDS.about.agents} /></div>
           <ul aria-label={WORDS.agentsByName} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm minimal:text-[length:var(--label-font-size)]">
-            {overview.agents_seen.map(({ name, sessions }) => (
-              <li key={name ?? UNNAMED}>
-                {name ? (
-                  <Link to={`/sessions?filter=agent&agent=${encodeURIComponent(name)}`} className="flex items-center gap-x-1.5 hover:underline">
-                    <AgentAvatar name={name} className="size-5" /><b>{integer(sessions)}</b><span className="font-bold minimal:font-normal minimal:text-muted-foreground">{name}</span>
+            {overview.agents_seen.map((agent) => (
+              <li key={agent.label}>
+                {agent.name ? (
+                  <Link to={`/sessions?filter=agent&agent=${encodeURIComponent(agent.label)}`} className="flex items-center gap-x-1.5 hover:underline">
+                    <AgentAvatar name={avatarName(agent)} className="size-5" /><b>{integer(agent.sessions)}</b><span className="font-bold minimal:font-normal minimal:text-muted-foreground">{agent.label}</span>
                   </Link>
                 ) : (
-                  <Hint text={TAXONOMY.names.unnamed.about} focusable>
-                    <span className="flex items-center gap-x-1.5"><AgentAvatar name={UNNAMED} className="size-5" /><b>{integer(sessions)}</b><span className="font-bold text-muted-foreground minimal:font-normal">{UNNAMED}</span></span>
+                  <Hint text={agentAbout({ ...agent, certainty: null })} focusable>
+                    <span className="flex items-center gap-x-1.5"><AgentAvatar name={avatarName(agent)} className="size-5" /><b>{integer(agent.sessions)}</b><span className="font-bold text-muted-foreground minimal:font-normal">{agent.label}</span></span>
                   </Hint>
                 )}
               </li>

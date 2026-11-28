@@ -64,14 +64,14 @@ class DeclaredBrowser(unittest.TestCase):
         self.assertEqual((result["class"], result["name"]), ("too_little_data", None))
 
     def test_a_trace_the_browser_shows_by_design_says_nothing(self):
-        traces = [hit("env.auto.chromium-only-brand"), hit("env.auto.cdp-runtime-leak")]
+        traces = [hit("env.auto.chromium-only-brand"), hit("env.auto.plugins-empty")]
         in_antigravity = verdict.decide(evidence(uas=ANTIGRAVITY, hits=traces,
                                                  behavior_result=behavior("human", HUMAN_RUN)))
         self.assertEqual(in_antigravity["class"], "human")
         self.assertNotIn("env.auto.chromium-only-brand", ids(in_antigravity))
         self.assertIn("env.soft-alone", ids(in_antigravity))
         elsewhere = verdict.decide(evidence(hits=traces, behavior_result=behavior("human", HUMAN_RUN)))
-        self.assertIn(elsewhere["class"], ("agent", "mixed"))  # two soft rules still confirm each other
+        self.assertIn(elsewhere["class"], ("agent", "mixed"))  # a trace of another kind still confirms the brand list
 
 
 class BrowserProductRule(unittest.TestCase):
@@ -117,7 +117,9 @@ class CloudBrowserNeedsHandoff(unittest.TestCase):
                 said = next(r for r in result["reasons"] if r["id"] == HUMANLIKE)
                 self.assertEqual((said["value"], said["layer"], said["grade"], said["tone"]),
                                  (list_id, "behavior", "inferred", "none"))  # tone none: shown beside a human layer
-                self.assertIn(result["display_name"], said["text"])
+                for words in (said["text"], said["detail"]):  # the product by its name throughout, never "the agent"
+                    self.assertIn(result["display_name"], words)
+                    self.assertNotIn("the agent", words)
                 self.assertEqual({segment["who"] for segment in result["segments"]}, {"agent"})
 
     def test_a_verified_signature_beside_the_rule_leaves_it_the_agents(self):
@@ -147,6 +149,21 @@ class CloudBrowserNeedsHandoff(unittest.TestCase):
                 result = self.judged(list_id, *TAKEOVER, said="agent")
                 self.assertEqual((result["class"], result["name"]), ("mixed", list_id))
                 self.assertEqual(result["handoffs"][0]["to"], "human")
+                self.assertNotIn(HUMANLIKE, ids(result))
+
+    def test_a_grokagent_user_agent_alone_names_grok_bot_and_needs_the_hand_off_too(self):
+        """GrokAgent is Grok Bot's own User-Agent token (the lists' retired id grokagent): no product rule needed."""
+        result = verdict.decide(evidence(uas=UA_G + " GrokAgent/1.0", platform="Linux x86_64",
+                                         behavior_result=behavior("human", HUMAN_RUN)))
+        self.assertEqual((result["class"], result["name"]), ("agent", "grok-bot"))
+        self.assertIn(HUMANLIKE, ids(result))
+
+    def test_a_human_acting_first_and_then_the_agent_is_human_plus_agent(self):
+        for list_id in CLOUD_AGENTS:  # a person signs in on the live view, then the agent acts
+            with self.subTest(list_id):
+                result = self.judged(list_id, HUMAN_RUN, run("agent", 61, 120, 20, 0.97), said="agent")
+                self.assertEqual((result["class"], result["name"]), ("mixed", list_id))
+                self.assertEqual(result["handoffs"][0]["to"], "agent")
                 self.assertNotIn(HUMANLIKE, ids(result))
 
     def test_the_agent_acting_alone_is_the_agents_with_nothing_to_explain(self):

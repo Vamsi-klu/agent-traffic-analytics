@@ -1,0 +1,917 @@
+{
+  "session": {
+    "id": "3c8e-50",
+    "verdict": "agent",
+    "evidence": null,
+    "agent_turns": "human_agent",
+    "agent": "Codex in-app browser",
+    "agent_label": "Codex in-app browser",
+    "agent_category": null,
+    "agent_operator": null,
+    "agent_form": null,
+    "certainty": "likely",
+    "when": "Yesterday 11:02",
+    "duration_ms": 2205000,
+    "pages": 6,
+    "share": {
+      "human": 27,
+      "agent": 73,
+      "unsure": 0
+    },
+    "tabs": [
+      {
+        "tab": 1,
+        "start_ms": 0,
+        "end_ms": 9504,
+        "segments": [
+          {
+            "who": "human",
+            "start_ms": 0,
+            "end_ms": 9504
+          }
+        ]
+      },
+      {
+        "tab": 2,
+        "start_ms": 1040000,
+        "end_ms": 1068000,
+        "segments": [
+          {
+            "who": "unsure",
+            "start_ms": 1067100,
+            "end_ms": 1067100
+          },
+          {
+            "who": "agent",
+            "start_ms": 1067140,
+            "end_ms": 1067140
+          }
+        ]
+      },
+      {
+        "tab": 3,
+        "start_ms": 1068900,
+        "end_ms": 1170000,
+        "segments": [
+          {
+            "who": "unsure",
+            "start_ms": 1104000,
+            "end_ms": 1104000
+          },
+          {
+            "who": "agent",
+            "start_ms": 1169500,
+            "end_ms": 1169500
+          }
+        ]
+      },
+      {
+        "tab": 4,
+        "start_ms": 1480000,
+        "end_ms": 1555000,
+        "segments": []
+      },
+      {
+        "tab": 5,
+        "start_ms": 2160000,
+        "end_ms": 2166000,
+        "segments": []
+      },
+      {
+        "tab": 6,
+        "start_ms": 2199500,
+        "end_ms": 2205000,
+        "segments": []
+      }
+    ]
+  },
+  "title": "A human, then Codex in-app browser",
+  "summary": "Codex in-app browser was active from 17:29 to 17:47. Layers that reached the same classification: Environment (99% confidence) and Behavior (88% confidence).",
+  "percent": 98,
+  "timeline": {
+    "duration_ms": 2205000,
+    "segments": [
+      {
+        "who": "human",
+        "start_ms": 0,
+        "end_ms": 9504
+      },
+      {
+        "who": "unsure",
+        "start_ms": 1067100,
+        "end_ms": 1067100
+      },
+      {
+        "who": "agent",
+        "start_ms": 1067140,
+        "end_ms": 1067140
+      },
+      {
+        "who": "unsure",
+        "start_ms": 1104000,
+        "end_ms": 1104000
+      },
+      {
+        "who": "agent",
+        "start_ms": 1169500,
+        "end_ms": 1169500
+      }
+    ],
+    "handoffs": [
+      {
+        "at_ms": 1067140,
+        "to": "agent"
+      }
+    ]
+  },
+  "pages": [
+    {
+      "path": "/demo?cat=Tops",
+      "at_ms": 140,
+      "duration_ms": 9364,
+      "actions": 1,
+      "who": "human",
+      "tab": 1
+    },
+    {
+      "path": "/demo?q=t-shirt",
+      "at_ms": 1040000,
+      "duration_ms": 28000,
+      "actions": 4,
+      "who": "agent",
+      "tab": 2
+    },
+    {
+      "path": "/demo/product?id=classic-tee",
+      "at_ms": 1068900,
+      "duration_ms": 101100,
+      "actions": 4,
+      "who": "agent",
+      "tab": 3
+    },
+    {
+      "path": "/demo",
+      "at_ms": 1480000,
+      "duration_ms": 75000,
+      "actions": 0,
+      "who": null,
+      "tab": 4
+    },
+    {
+      "path": "/demo/cart",
+      "at_ms": 2160000,
+      "duration_ms": 6000,
+      "actions": 1,
+      "who": "human",
+      "tab": 5
+    },
+    {
+      "path": "/demo/checkout",
+      "at_ms": 2199500,
+      "duration_ms": 5500,
+      "actions": 1,
+      "who": "human",
+      "tab": 6
+    }
+  ],
+  "layers": [
+    {
+      "layer": "name",
+      "state": "no_hit",
+      "reasons": [],
+      "percent": null,
+      "leans": null
+    },
+    {
+      "layer": "verify",
+      "state": "off",
+      "reasons": [
+        {
+          "kind": "server",
+          "tone": "none",
+          "text": "Local mode: every visit comes from 127.0.0.1, so there's no verification layer and names are self-reported only.",
+          "detail": null
+        }
+      ],
+      "percent": null,
+      "leans": null
+    },
+    {
+      "layer": "environment",
+      "state": "agent",
+      "reasons": [
+        {
+          "kind": "page",
+          "tone": "agent",
+          "text": "The page is open in the Codex in-app browser.",
+          "detail": "The Codex in-app browser has 3 known signs: its prompt shape, an empty keyboard layout, and an overlay. This page shows 2 of them."
+        }
+      ],
+      "percent": 99,
+      "leans": "agent"
+    },
+    {
+      "layer": "behavior",
+      "state": "agent",
+      "reasons": [
+        {
+          "kind": "clicks",
+          "tone": "agent",
+          "text": "Every click lands on the exact centre of what it clicks, with no mouse travel before it.",
+          "detail": null
+        },
+        {
+          "kind": "keys",
+          "tone": "agent",
+          "text": "Fields filled in one go: 0 ms between keys.",
+          "detail": null
+        },
+        {
+          "kind": "model",
+          "tone": "none",
+          "text": "The behavior model judged the session an agent's (94% of the actions).",
+          "detail": null
+        }
+      ],
+      "percent": 88,
+      "leans": "agent"
+    }
+  ],
+  "actions": [
+    {
+      "at_ms": 140,
+      "who": "human",
+      "what": "Open /demo?cat=Tops",
+      "page": "/demo?cat=Tops",
+      "tab": 1
+    },
+    {
+      "at_ms": 4001,
+      "who": "human",
+      "what": "Scroll",
+      "page": "/demo?cat=Tops",
+      "tab": 1
+    },
+    {
+      "at_ms": 1040000,
+      "who": "agent",
+      "what": "Open /demo?q=t-shirt",
+      "page": "/demo?q=t-shirt",
+      "tab": 2
+    },
+    {
+      "at_ms": 1049800,
+      "who": "agent",
+      "what": "Key press on #search",
+      "page": "/demo?q=t-shirt",
+      "tab": 2
+    },
+    {
+      "at_ms": 1049820,
+      "who": "agent",
+      "what": "Scroll",
+      "page": "/demo?q=t-shirt",
+      "tab": 2
+    },
+    {
+      "at_ms": 1055000,
+      "who": "agent",
+      "what": "Key press on #search",
+      "page": "/demo?q=t-shirt",
+      "tab": 2
+    },
+    {
+      "at_ms": 1067140,
+      "who": "agent",
+      "what": "Click “Classic T-shirt” (centre hit)",
+      "page": "/demo?q=t-shirt",
+      "tab": 2
+    },
+    {
+      "at_ms": 1068900,
+      "who": "agent",
+      "what": "Open /demo/product?id=classic-tee",
+      "page": "/demo/product?id=classic-tee",
+      "tab": 3
+    },
+    {
+      "at_ms": 1093500,
+      "who": "agent",
+      "what": "Key press on body",
+      "page": "/demo/product?id=classic-tee",
+      "tab": 3
+    },
+    {
+      "at_ms": 1093520,
+      "who": "agent",
+      "what": "Scroll",
+      "page": "/demo/product?id=classic-tee",
+      "tab": 3
+    },
+    {
+      "at_ms": 1145500,
+      "who": "agent",
+      "what": "Key press on body",
+      "page": "/demo/product?id=classic-tee",
+      "tab": 3
+    },
+    {
+      "at_ms": 1168000,
+      "who": "agent",
+      "what": "Key press on body",
+      "page": "/demo/product?id=classic-tee",
+      "tab": 3
+    },
+    {
+      "at_ms": 1480000,
+      "who": "human",
+      "what": "Open /demo",
+      "page": "/demo",
+      "tab": 4
+    },
+    {
+      "at_ms": 2160000,
+      "who": "human",
+      "what": "Open /demo/cart",
+      "page": "/demo/cart",
+      "tab": 5
+    },
+    {
+      "at_ms": 2165500,
+      "who": "human",
+      "what": "Click “Checkout”",
+      "page": "/demo/cart",
+      "tab": 5
+    },
+    {
+      "at_ms": 2199500,
+      "who": "human",
+      "what": "Open /demo/checkout",
+      "page": "/demo/checkout",
+      "tab": 6
+    },
+    {
+      "at_ms": 2204800,
+      "who": "human",
+      "what": "Click “Place order”",
+      "page": "/demo/checkout",
+      "tab": 6
+    }
+  ],
+  "replay": {
+    "start_ms": 140,
+    "start_url": "http://127.0.0.1:7878/demo?cat=Tops",
+    "chunks": [
+      {
+        "start_ms": 140,
+        "end_ms": 1704
+      },
+      {
+        "start_ms": 2205,
+        "end_ms": 9504
+      }
+    ],
+    "missing": null,
+    "epoch_ms": 1794557057994,
+    "handoff_lead_ms": 3000
+  },
+  "server": {
+    "pages": [],
+    "network": null,
+    "note": null
+  },
+  "tabs": [
+    {
+      "id": "7f3a-c1",
+      "tab": 1,
+      "start_ms": 0,
+      "end_ms": 9504,
+      "verdict": "human",
+      "evidence": null,
+      "agent_turns": null,
+      "agent": null,
+      "agent_label": null,
+      "agent_category": null,
+      "agent_operator": null,
+      "agent_form": null,
+      "certainty": null,
+      "percent": 98,
+      "summary": "A human was active from 0:00 to 0:09. Layers that reached the same classification: Behavior (98% confidence).",
+      "layers": [
+        {
+          "layer": "name",
+          "state": "no_hit",
+          "reasons": [
+            {
+              "kind": "user_agent",
+              "tone": "none",
+              "text": "The User-Agent is plain Chrome on macOS. No agent name in it.",
+              "detail": null
+            }
+          ],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "verify",
+          "state": "off",
+          "reasons": [
+            {
+              "kind": "server",
+              "tone": "none",
+              "text": "Local mode: every visit comes from 127.0.0.1, so there's no verification layer and names are self-reported only.",
+              "detail": null
+            }
+          ],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "environment",
+          "state": "no_hit",
+          "reasons": [
+            {
+              "kind": "browser",
+              "tone": "none",
+              "text": "No webdriver, real GPU, normal screen. Looks like a human's own Chrome.",
+              "detail": null
+            }
+          ],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "behavior",
+          "state": "human",
+          "reasons": [
+            {
+              "kind": "motion",
+              "tone": "human",
+              "text": "Curved mouse paths and uneven scrolling all the way through.",
+              "detail": null
+            },
+            {
+              "kind": "keys",
+              "tone": "human",
+              "text": "Typing at an uneven pace, with one key deleted and typed again.",
+              "detail": null
+            },
+            {
+              "kind": "model",
+              "tone": "none",
+              "text": "The behavior model judged the session a human's (95% of the actions).",
+              "detail": null
+            }
+          ],
+          "percent": 98,
+          "leans": "human"
+        }
+      ],
+      "segments": [
+        {
+          "who": "human",
+          "start_ms": 0,
+          "end_ms": 9504
+        }
+      ],
+      "handoffs": [],
+      "replay": {
+        "start_ms": 140,
+        "start_url": "http://127.0.0.1:7878/demo?cat=Tops",
+        "chunks": [
+          {
+            "start_ms": 140,
+            "end_ms": 1704
+          },
+          {
+            "start_ms": 2205,
+            "end_ms": 9504
+          }
+        ],
+        "missing": null
+      }
+    },
+    {
+      "id": "3c8e-52",
+      "tab": 2,
+      "start_ms": 1040000,
+      "end_ms": 1068000,
+      "verdict": "agent",
+      "evidence": null,
+      "agent_turns": "agent_only",
+      "agent": "Codex in-app browser",
+      "agent_label": "Codex in-app browser",
+      "agent_category": null,
+      "agent_operator": null,
+      "agent_form": null,
+      "certainty": "likely",
+      "percent": 98,
+      "summary": "Codex in-app browser was active from 17:29 to 17:47. Layers that reached the same classification: Environment (99% confidence) and Behavior (88% confidence).",
+      "layers": [
+        {
+          "layer": "name",
+          "state": "no_hit",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "verify",
+          "state": "off",
+          "reasons": [
+            {
+              "kind": "server",
+              "tone": "none",
+              "text": "Local mode: every visit comes from 127.0.0.1, so there's no verification layer and names are self-reported only.",
+              "detail": null
+            }
+          ],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "environment",
+          "state": "agent",
+          "reasons": [
+            {
+              "kind": "page",
+              "tone": "agent",
+              "text": "The page is open in the Codex in-app browser.",
+              "detail": "The Codex in-app browser has 3 known signs: its prompt shape, an empty keyboard layout, and an overlay. This page shows 2 of them."
+            }
+          ],
+          "percent": 99,
+          "leans": "agent"
+        },
+        {
+          "layer": "behavior",
+          "state": "agent",
+          "reasons": [
+            {
+              "kind": "clicks",
+              "tone": "agent",
+              "text": "Every click lands on the exact centre of what it clicks, with no mouse travel before it.",
+              "detail": null
+            },
+            {
+              "kind": "keys",
+              "tone": "agent",
+              "text": "Fields filled in one go: 0 ms between keys.",
+              "detail": null
+            },
+            {
+              "kind": "model",
+              "tone": "none",
+              "text": "The behavior model judged the session an agent's (94% of the actions).",
+              "detail": null
+            }
+          ],
+          "percent": 88,
+          "leans": "agent"
+        }
+      ],
+      "segments": [
+        {
+          "who": "unsure",
+          "start_ms": 1067100,
+          "end_ms": 1067100
+        },
+        {
+          "who": "agent",
+          "start_ms": 1067140,
+          "end_ms": 1067140
+        }
+      ],
+      "handoffs": [
+        {
+          "at_ms": 1067140,
+          "to": "agent"
+        }
+      ],
+      "replay": {
+        "start_ms": 1040000,
+        "start_url": "http://127.0.0.1:7878/demo?q=t-shirt",
+        "chunks": [],
+        "missing": "none"
+      }
+    },
+    {
+      "id": "3c8e-53",
+      "tab": 3,
+      "start_ms": 1068900,
+      "end_ms": 1170000,
+      "verdict": "agent",
+      "evidence": null,
+      "agent_turns": "agent_only",
+      "agent": "Codex in-app browser",
+      "agent_label": "Codex in-app browser",
+      "agent_category": null,
+      "agent_operator": null,
+      "agent_form": null,
+      "certainty": "likely",
+      "percent": 98,
+      "summary": "Codex in-app browser was active from 18:13 to 19:28. Layers that reached the same classification: Environment (99% confidence) and Behavior (88% confidence).",
+      "layers": [
+        {
+          "layer": "name",
+          "state": "no_hit",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "verify",
+          "state": "off",
+          "reasons": [
+            {
+              "kind": "server",
+              "tone": "none",
+              "text": "Local mode: every visit comes from 127.0.0.1, so there's no verification layer and names are self-reported only.",
+              "detail": null
+            }
+          ],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "environment",
+          "state": "agent",
+          "reasons": [
+            {
+              "kind": "page",
+              "tone": "agent",
+              "text": "The page is open in the Codex in-app browser.",
+              "detail": "The Codex in-app browser has 3 known signs: its prompt shape, an empty keyboard layout, and an overlay. This page shows 2 of them."
+            }
+          ],
+          "percent": 99,
+          "leans": "agent"
+        },
+        {
+          "layer": "behavior",
+          "state": "agent",
+          "reasons": [
+            {
+              "kind": "clicks",
+              "tone": "agent",
+              "text": "Every click lands on the exact centre of what it clicks, with no mouse travel before it.",
+              "detail": null
+            },
+            {
+              "kind": "keys",
+              "tone": "agent",
+              "text": "Fields filled in one go: 0 ms between keys.",
+              "detail": null
+            },
+            {
+              "kind": "model",
+              "tone": "none",
+              "text": "The behavior model judged the session an agent's (94% of the actions).",
+              "detail": null
+            }
+          ],
+          "percent": 88,
+          "leans": "agent"
+        }
+      ],
+      "segments": [
+        {
+          "who": "unsure",
+          "start_ms": 1104000,
+          "end_ms": 1104000
+        },
+        {
+          "who": "agent",
+          "start_ms": 1169500,
+          "end_ms": 1169500
+        }
+      ],
+      "handoffs": [],
+      "replay": {
+        "start_ms": 1068900,
+        "start_url": "http://127.0.0.1:7878/demo/product?id=classic-tee",
+        "chunks": [],
+        "missing": "none"
+      }
+    },
+    {
+      "id": "3c8e-54",
+      "tab": 4,
+      "start_ms": 1480000,
+      "end_ms": 1555000,
+      "verdict": "human",
+      "evidence": "thin",
+      "agent_turns": null,
+      "agent": null,
+      "agent_label": null,
+      "agent_category": null,
+      "agent_operator": null,
+      "agent_form": null,
+      "certainty": null,
+      "percent": 50,
+      "summary": "Not enough actions to classify.",
+      "layers": [
+        {
+          "layer": "name",
+          "state": "no_hit",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "verify",
+          "state": "off",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "environment",
+          "state": "no_hit",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "behavior",
+          "state": "unknown",
+          "reasons": [
+            {
+              "kind": "model",
+              "tone": "none",
+              "text": "The behavior model doesn't classify this session because it has too few actions.",
+              "detail": null
+            }
+          ],
+          "percent": null,
+          "leans": null
+        }
+      ],
+      "segments": [],
+      "handoffs": [],
+      "replay": {
+        "start_ms": 1480000,
+        "start_url": "http://127.0.0.1:7878/demo",
+        "chunks": [],
+        "missing": "none"
+      }
+    },
+    {
+      "id": "3c8e-55",
+      "tab": 5,
+      "start_ms": 2160000,
+      "end_ms": 2166000,
+      "verdict": "human",
+      "evidence": "thin",
+      "agent_turns": null,
+      "agent": null,
+      "agent_label": null,
+      "agent_category": null,
+      "agent_operator": null,
+      "agent_form": null,
+      "certainty": null,
+      "percent": 50,
+      "summary": "Not enough actions to classify.",
+      "layers": [
+        {
+          "layer": "name",
+          "state": "no_hit",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "verify",
+          "state": "off",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "environment",
+          "state": "no_hit",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "behavior",
+          "state": "unknown",
+          "reasons": [
+            {
+              "kind": "model",
+              "tone": "none",
+              "text": "The behavior model doesn't classify this session because it has too few actions.",
+              "detail": null
+            }
+          ],
+          "percent": null,
+          "leans": null
+        }
+      ],
+      "segments": [],
+      "handoffs": [],
+      "replay": {
+        "start_ms": 2160000,
+        "start_url": "http://127.0.0.1:7878/demo/cart",
+        "chunks": [],
+        "missing": "none"
+      }
+    },
+    {
+      "id": "3c8e-56",
+      "tab": 6,
+      "start_ms": 2199500,
+      "end_ms": 2205000,
+      "verdict": "human",
+      "evidence": "thin",
+      "agent_turns": null,
+      "agent": null,
+      "agent_label": null,
+      "agent_category": null,
+      "agent_operator": null,
+      "agent_form": null,
+      "certainty": null,
+      "percent": 50,
+      "summary": "Not enough actions to classify.",
+      "layers": [
+        {
+          "layer": "name",
+          "state": "no_hit",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "verify",
+          "state": "off",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "environment",
+          "state": "no_hit",
+          "reasons": [],
+          "percent": null,
+          "leans": null
+        },
+        {
+          "layer": "behavior",
+          "state": "unknown",
+          "reasons": [
+            {
+              "kind": "model",
+              "tone": "none",
+              "text": "The behavior model doesn't classify this session because it has too few actions.",
+              "detail": null
+            }
+          ],
+          "percent": null,
+          "leans": null
+        }
+      ],
+      "segments": [],
+      "handoffs": [],
+      "replay": {
+        "start_ms": 2199500,
+        "start_url": "http://127.0.0.1:7878/demo/checkout",
+        "chunks": [],
+        "missing": "none"
+      }
+    }
+  ],
+  "follow": [
+    {
+      "tab": "7f3a-c1",
+      "start_ms": 0,
+      "end_ms": 1040000
+    },
+    {
+      "tab": "3c8e-52",
+      "start_ms": 1040000,
+      "end_ms": 1068900
+    },
+    {
+      "tab": "3c8e-53",
+      "start_ms": 1068900,
+      "end_ms": 1480000
+    },
+    {
+      "tab": "3c8e-54",
+      "start_ms": 1480000,
+      "end_ms": 2160000
+    },
+    {
+      "tab": "3c8e-55",
+      "start_ms": 2160000,
+      "end_ms": 2199500
+    },
+    {
+      "tab": "3c8e-56",
+      "start_ms": 2199500,
+      "end_ms": 2205000
+    }
+  ],
+  "verdict_tab": "3c8e-52"
+}

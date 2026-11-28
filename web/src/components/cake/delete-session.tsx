@@ -3,22 +3,18 @@ import { Trash2 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { asApiError } from "@/data/api"
-import type { DeleteCleanup, SessionDeletion } from "@/data/session-types"
+import { cleanupLeft, deletionFailure } from "@/data/deletion"
+import type { SessionDeletion } from "@/data/session-types"
 import type { SessionSummary } from "@/data/types"
 import { WORDS } from "@/lib/words"
 
 const W = WORDS.deleteSession
 type Notice = { variant: "destructive" | "warn" | "info"; message: string }
 
-function tracesLeft(outcome: DeleteCleanup | undefined) {
-  return Boolean(outcome?.error || outcome?.log_cleared === false)
-}
-
-/** A successful HTTP response can still report database or backup cleanup failures. */
+/** A successful HTTP response can still report a backup, the database's rewrite or cake.log left to clean. */
 function noticeFor(result: SessionDeletion): Notice | null {
   if (!Array.isArray(result?.sessions)) return { variant: "destructive", message: W.unexpected }
-  if (tracesLeft(result.database) || result.backups?.some(tracesLeft)) return { variant: "warn", message: W.cleanup }
+  if (cleanupLeft(result)) return { variant: "warn", message: W.cleanup }
   const removed = result.sessions.some((s) => s.found) || result.backups?.some((b) => b.rows > 0) || result.log_lines > 0
   return removed ? null : { variant: "info", message: W.gone }
 }
@@ -42,7 +38,7 @@ export function DeleteSession({ sessionTitle, session, onDelete, onDone }: {
     try {
       problem = noticeFor(await onDelete())
     } catch (error) {
-      problem = { variant: "destructive", message: `${W.failed} ${asApiError(error).message}` }
+      problem = { variant: "destructive", message: `${W.failed} ${deletionFailure(error, W.retry)}` }
     }
     // Do not redirect if the browser left this session while the server was deleting it.
     if (!pending.current) return

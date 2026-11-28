@@ -29,12 +29,6 @@ def collect(results, settings, limit_s):
     out.append(_ratio("A7", "named", sum(1 for r in named if sessions.right(r)), len(named),
                       "named User-Agents with the right list id and class"))
     out += [_a8(source, rows.get(source, [])) for source in ("lab", "recordings", RECORDED, "store", "posthog")]
-    recorded = rows.get(RECORDED, [])
-    for label in settings["recorded"].get("reference_human_labels", ()):
-        cohort = [r for r in recorded if r["group"] == label and r["truth"].get("class") == "human"]
-        if cohort:
-            source = f"{RECORDED}/{label}"
-            out.extend((_a1(source, cohort), _a8(source, cohort)))
     out.append(_a9(results["bots"]["t22"]))
     out.append(_n1(results.get("store_sessions", [])))
     return out
@@ -143,11 +137,13 @@ def _a5(source, view, details):
 
 
 def _a6(source, rows, automated_reason):
+    """A6 over the automated browsers: Agent, Automated browser, and when no name fits, the automated-browser sentence
+    (a named one is told by its name and the reasons that gave it, which the naming tests check)."""
     browsers = [r for r in rows if r["truth"].get("row") == "automated" and r["truth"].get("class") == "agent"]
     right = [r for r in browsers if r["class"] == "agent" and r["row"] == "automated"
-             and automated_reason in r["reasons"]]
+             and (r.get("name") or automated_reason in r["reasons"])]
     return _ratio("A6", source, len(right), len(browsers),
-                  "automated browsers judged Agent, Automated browser, with the automated-browser reason",
+                  "automated browsers judged Agent, Automated browser, with a name or the automated-browser reason",
                   details={"wrong": sorted({r["id"] for r in browsers if r not in right})})
 
 

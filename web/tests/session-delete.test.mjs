@@ -76,7 +76,7 @@ test("Deleting once waits for the server and reloads the filtered list and its t
     pending.resolve()
     await page.getByText("2 sessions, sorted from newest to oldest", { exact: true }).waitFor()
     assert.ok(page.url().endsWith(listHash))
-    assert.deepEqual(posts, [["POST", { sessions: [detail.session.id] }]])
+    assert.deepEqual(posts, [["POST", { visit: detail.session.id }]], "exactly the visit on the page")
     assert.equal(queries.length, 2)
     for (const query of queries) {
       assert.equal(new URLSearchParams(query).get("verdict"), "agent")
@@ -103,7 +103,7 @@ test("A tab's older link confirms the whole visit and posts the canonical sessio
       page.waitForRequest("**/api/delete"),
       deleteButton(dialog).click(),
     ])
-    assert.deepEqual(request.postDataJSON(), { sessions: [tabbed.session.id] })
+    assert.deepEqual(request.postDataJSON(), { visit: tabbed.session.id })
     await page.waitForURL(app.url("#/sessions"))
   } finally { await tab.close() }
 })
@@ -114,10 +114,12 @@ test("Refused, interrupted and incomplete deletions stay on the replay and can b
     const { page } = tab
     const answers = [
       [{ status: 409, json: { error: "The replay changed." } }, "The replay changed."],
-      [{ status: 500, json: { error: "The database is busy." } }, "The database is busy."],
+      [{ status: 500, json: { error: "database is locked" } }, `${W.failed} ${W.retry}`],
       [null, "Can't reach AgentCake."],
       [{ json: { ...deleted, database: { ...clean, error: "disk full" } } }, W.cleanup],
       [{ json: { ...deleted, backups: [{ ...clean, rows: 1, log_cleared: false }] } }, W.cleanup],
+      [{ json: { ...deleted, backups: [{ ...clean, rows: 0, error: "database is locked" }] } }, W.cleanup],
+      [{ json: { ...deleted, log_error: "Permission denied" } }, W.cleanup],
     ]
     let attempt = 0
     await page.route("**/api/delete", (route) => {
@@ -129,7 +131,9 @@ test("Refused, interrupted and incomplete deletions stay on the replay and can b
     const dialog = await confirm(page)
     for (const [, text] of answers) {
       await deleteButton(dialog).click()
-      await dialog.getByRole("alert").filter({ hasText: text }).waitFor()
+      const alert = dialog.getByRole("alert").filter({ hasText: text })
+      await alert.waitFor()
+      assert.doesNotMatch(await alert.innerText(), /database is locked|Permission denied/, "no database or file system text")
       assert.ok(page.url().endsWith(hash))
       assert.equal(await deleteButton(dialog).isEnabled(), true)
     }
@@ -149,4 +153,22 @@ test("An already removed session explains what happened and can return to the li
     await dialog.getByRole("button", { name: W.back }).click()
     await page.waitForURL(app.url("#/sessions"))
   } finally { await tab.close() }
+})
+
+test("Delete session ends the back link's row at any width, so a long title never pushes it to a line of its own", async () => {
+  const title = "A human, then Codex in-app browser, then Claude in Chrome, then the human again, then Codex again"
+  for (const [width, style] of [[1280, "cake"], [768, "cake"], [390, "cake"], [390, "minimal"]]) {
+    const tab = await openTab(app, { width, style })
+    try {
+      const { page } = tab
+      await page.route("**/api/session/" + tabbed.session.id, (route) => route.fulfill({ json: { ...tabbed, title } }))
+      await page.goto(app.url(sessionHash(tabbed.session.id)))
+      await deleteButton(page).waitFor()
+      const back = page.getByRole("link", { name: WORDS.sessionsPage }).last()
+      const [b, d, h] = await Promise.all([back.boundingBox(), deleteButton(page).boundingBox(), page.getByRole("heading", { level: 1, name: title }).boundingBox()])
+      assert.ok(Math.abs(b.y + b.height / 2 - (d.y + d.height / 2)) <= 1, `${width} ${style}: on the back link's row`)
+      assert.ok(d.y + d.height <= h.y, `${width} ${style}: above the title`)
+      assert.ok(d.x + d.width <= width, `${width} ${style}: inside the page`)
+    } finally { await tab.close() }
+  }
 })

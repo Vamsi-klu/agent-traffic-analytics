@@ -269,3 +269,26 @@ test("Delete all data asks first, then posts /api/delete for every session", asy
     assert.deepEqual(tab.deletes, [{ all: true }])
   } finally { await tab.close() }
 })
+
+test("Delete all data says in its own words when it fails, and keeps the Dialog when a backup or the log is left", async () => {
+  const tab = await open()
+  try {
+    const page = tab.page
+    const clean = { error: null, log_cleared: true }
+    const replies = [
+      { status: 500, json: { error: "database is locked" } },
+      { json: { sessions: [{ found: true }], database: clean, backups: [{ ...clean, rows: 0, error: "database is locked" }], log_lines: 0 } },
+    ]
+    await page.route("**/api/delete", (route) => route.fulfill(replies.shift()))
+    await page.getByRole("button", { name: "Delete all data" }).click()
+    const dialog = page.getByRole("dialog", { name: "Delete all sessions" })
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click()
+    const failed = dialog.getByRole("alert").filter({ hasText: WORDS.deleteSession.retry })
+    await failed.waitFor({ timeout: WAIT_MS })
+    assert.doesNotMatch(await failed.innerText(), /database is locked/, "no database text on the page")
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click()
+    await dialog.getByRole("alert").filter({ hasText: "Some data may still be in the database or a backup." }).waitFor({ timeout: WAIT_MS })
+    assert.equal(await dialog.isVisible(), true, "the Dialog stays, so Delete can run again")
+    assert.equal(replies.length, 0)
+  } finally { await tab.close() }
+})

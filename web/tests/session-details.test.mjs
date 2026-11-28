@@ -23,8 +23,8 @@ const RECORDED = { ...setup, recorded: { sessions: 9, site: 9, agent: 4 } }
 const NONE = { sessions: 0, visitors: 0, page_views: 0, active_ms: null, pages_per_session: null }
 const TABLES = [WORDS.paths, WORDS.web.titles.sources, WORDS.web.titles.devices, WORDS.web.titles.geography]
 
-async function open({ webAnswer, width } = {}) {
-  const tab = await openTab(app, { width })
+async function open({ webAnswer, width, style } = {}) {
+  const tab = await openTab(app, { width, style })
   if (webAnswer) await tab.page.route("**/api/web**", (route) => route.fulfill({ json: webAnswer }))
   await tab.page.route("**/api/setup", (route) => route.fulfill({ json: RECORDED }))
   await tab.page.goto(app.url("#/dashboard"))
@@ -214,10 +214,18 @@ test("a Paths link opens only matching sessions and keeps the date, verdict and 
   const tab = await open({ webAnswer: { ...web, paths: [row] } })
   try {
     await pick(tab.page, tab.page.getByRole("combobox", { name: "Date range" }), "Last 30 days")
+    // The range is applied in a navigation the page renders after the pick: read the links once they carry it.
+    await tab.page.waitForURL((url) => new URLSearchParams(url.hash.split("?")[1]).get("range") === "30d", { timeout: WAIT_MS })
+    const linked = (filter) => tab.page.waitForFunction(([label, wanted]) => {
+      const anchor = [...document.querySelectorAll("a[aria-label]")].find((a) => a.getAttribute("aria-label") === label)
+      const query = anchor && new URLSearchParams(anchor.getAttribute("href").split("?")[1])
+      return Boolean(query) && query.get("range") === "30d" && query.get("filter") === wanted
+    }, [WORDS.web.watchPath(path), filter], { timeout: WAIT_MS })
     const region = table(tab.page, WORDS.paths)
     const link = region.getByRole("link", { name: WORDS.web.watchPath(path) })
     for (const [label, filter] of [["Human", "human"], ["All", null], ["Agent", "agent"]]) {
       await region.getByRole("radio", { name: label }).click()
+      await linked(filter)
       const query = new URLSearchParams((await link.getAttribute("href")).split("?")[1])
       assert.deepEqual([query.get("path"), query.get("range"), query.get("filter")], [path, "30d", filter])
     }
@@ -438,4 +446,31 @@ test("Trends' hover writes each value as its table does: active time in minutes,
       await tab.page.mouse.move(0, 0)
     }
   } finally { await tab.close() }
+})
+
+test("each path is one line, as tall as the other tables' values; on a phone the table scrolls in its card, never the page", async () => {
+  const path = `/product/${"rustic-embrace-orchid-stems-".repeat(3)}reviews`
+  const tab = await open({ width: 390, webAnswer: { ...web, paths: [{ ...web.paths[0], path }] } })
+  try {
+    const link = table(tab.page, WORDS.paths).getByRole("link", { name: WORDS.web.watchPath(path) })
+    const value = table(tab.page, WORDS.web.titles.sources).getByRole("link").first()
+    const [a, b] = [await link.boundingBox(), await value.boundingBox()]
+    assert.equal(Math.round(a.height), Math.round(b.height), "the path doesn't wrap")
+    const [scroll, width] = await tab.page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+    assert.ok(scroll <= width, "the page doesn't scroll sideways")
+  } finally { await tab.close() }
+})
+
+test("every link in the dashboard's tables is at least 32 px tall, the least for anything clickable, in both styles, wide and on a phone", async () => {
+  for (const style of ["cake", "minimal"]) for (const width of [1280, 390]) {
+    const tab = await open({ width, style })
+    try {
+      for (const title of [WORDS.paths, ...["sources", "devices", "geography"].map((t) => WORDS.web.titles[t])]) {
+        const links = table(tab.page, title).locator("table").getByRole("link")
+        await links.first().waitFor({ timeout: WAIT_MS })
+        const heights = await links.evaluateAll((all) => all.map((a) => a.getBoundingClientRect().height))
+        assert.ok(heights.every((h) => h >= 32), `${style} ${width} ${title}: ${JSON.stringify(heights)}`)
+      }
+    } finally { await tab.close() }
+  }
 })

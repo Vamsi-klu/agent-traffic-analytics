@@ -160,6 +160,20 @@ class AppendAndRead(unittest.TestCase):
         self.assertEqual(streams.event_count(self.con, "s1", "rrweb"), len(want), "sealed and open alike")
         self.assertEqual(streams.event_count(self.con, "s1", "raw"), 0)
 
+    def test_a_missing_chunk_file_raises_unless_the_read_skips_it(self):
+        """A chunk file that is still not there after every try raises; skip_missing reads what is there instead: the
+        open windows, and the chunks of the files that are (a database copied without its replays/)."""
+        self.put(batch(0, 20))
+        streams.seal(self.con, BASE + 120 * SECOND, force=True)
+        later = batch(40, 42)
+        self.put(later, now=BASE + 42 * SECOND)
+        self.con.commit()
+        for rel in {rel for (rel,) in self.con.execute("SELECT file FROM chunks")}:
+            os.remove(os.path.join(replay_chunks.replay_dir(), rel))
+        with self.assertRaises(FileNotFoundError):
+            self.texts()
+        self.assertEqual(self.texts(skip_missing=True), [t for _, t in later])
+
     def test_dict_events_are_stored_as_compact_json(self):
         self.put([(BASE, {"type": 4, "data": {"href": "https://example.com/é"}})])
         self.assertEqual(self.texts(), ['{"type":4,"data":{"href":"https://example.com/é"}}'])

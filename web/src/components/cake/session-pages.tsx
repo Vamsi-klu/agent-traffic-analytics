@@ -37,7 +37,7 @@ export function SessionPages({ pages, onJump }: { pages: SessionPage[]; onJump?:
         </TableHeader>
         <TableBody>{pages.map((p, i) => (
           <TableRow key={`${p.at_ms}-${i}`} data-page-row="" className={onJump && "cursor-pointer"} onClick={onJump && (() => onJump(p.at_ms))}>
-            <TableCell className="font-mono">{onJump ? <Button variant="link" size="xs">{clock(p.at_ms)}</Button> : clock(p.at_ms)}</TableCell>
+            <TableCell className="font-mono">{onJump ? <Button variant="link" size="cell">{clock(p.at_ms)}</Button> : clock(p.at_ms)}</TableCell>
             {tabbed && <TableCell data-tab-cell="">{p.tab}</TableCell>}
             <TableCell className="font-mono whitespace-normal break-all">{p.path}</TableCell>
             <TableCell>{duration(p.duration_ms)}</TableCell>

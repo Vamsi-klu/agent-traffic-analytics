@@ -74,7 +74,8 @@ npm test
 - **The interface follows [`DESIGN.md`](DESIGN.md).** shadcn/ui components and the tokens of
   `web/src/styles/tokens.css` only; a new look is a new variant, added to DESIGN.md and to the component overview
   (`#/components`). An intended change to a page updates the visual baseline (`npm run visual:update`) in the same pull
-  request.
+  request. The maintainers render the baselines on macOS, because fonts render differently on other systems. On another
+  system, leave the baselines out of the pull request and say so in its description: a maintainer renders them.
 - **No real personal data** in tests, fixtures, screenshots or examples: documentation address ranges only
   (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), and no real e-mail addresses, names or replays.
 - **Other people's code** names its source and licence in the file's header and gets a row in

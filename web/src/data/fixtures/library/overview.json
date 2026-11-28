@@ -12,10 +12,18 @@
   "agents_seen": [
     {
       "name": null,
+      "label": "Unnamed · Automated browser",
+      "category": "automated",
+      "operator": null,
+      "form": "automated",
       "sessions": 24
     },
     {
       "name": "Claude in Chrome",
+      "label": "Claude in Chrome",
+      "category": null,
+      "operator": null,
+      "form": null,
       "sessions": 4
     }
   ],
@@ -38,6 +46,10 @@
       "evidence": null,
       "agent_turns": "agent_only",
       "agent": null,
+      "agent_label": "Unnamed · Automated browser",
+      "agent_category": "automated",
+      "agent_operator": null,
+      "agent_form": "automated",
       "certainty": null,
       "when": "Today 09:28",
       "duration_ms": 1669,
@@ -66,6 +78,10 @@
       "evidence": null,
       "agent_turns": "agent_only",
       "agent": null,
+      "agent_label": "Unnamed · Automated browser",
+      "agent_category": "automated",
+      "agent_operator": null,
+      "agent_form": "automated",
       "certainty": null,
       "when": "Today 09:28",
       "duration_ms": 1606,
@@ -109,6 +125,10 @@
       "evidence": null,
       "agent_turns": "agent_only",
       "agent": null,
+      "agent_label": "Unnamed · Automated browser",
+      "agent_category": "automated",
+      "agent_operator": null,
+      "agent_form": "automated",
       "certainty": null,
       "when": "Tue 20:56",
       "duration_ms": 73058,
@@ -128,10 +148,10 @@
     }
   ],
   "storage": {
-    "used_bytes": 1769161,
+    "used_bytes": 1842889,
     "budget_mb": 10240,
     "warn_at_pct": 80,
-    "days_left": 42477.50405587733,
+    "days_left": 40777.83711173054,
     "auto_free": true,
     "free_to_pct": 90,
     "disk": {
@@ -152,5 +172,6 @@
     "sessions": 0,
     "cdn": 0,
     "misconfigured": false
-  }
+  },
+  "visit_upgrade": null
 }

@@ -32,13 +32,18 @@ export const WORDS = {
   deleteSession: {
     action: "Delete session",
     title: "Delete this session?",
-    scope: "This permanently deletes the session, its replay, and every tab in the visit.",
+    scope: "This permanently deletes the session, its replay, and all of its tabs.",
     pending: "Deleting session…",
     failed: "Couldn't delete this session.",
     unexpected: "The server didn't confirm the deletion. Try again.",
     cleanup: "Some data may still be in the database or a backup. Try deleting the session again to finish cleanup.",
     gone: "This session is already gone.",
     back: "Back to session list",
+    retry: "Try again in a moment.",
+  },
+  /** Settings' Delete all data, when the answer says a backup, the database's rewrite or cake.log is left to clean. */
+  deleteAll: {
+    cleanup: "All sessions are deleted. Some data may still be in the database or a backup. Select Delete to finish cleanup.",
   },
   watchReplays: "Watch replays",
   whoUnknown: "Actor not identified",
@@ -53,6 +58,7 @@ export const WORDS = {
     help: "Enter page paths in the order they should be visited. Use paths like /checkout without the query string or fragment.",
     counts: "Agent includes Human + agent. Each session counts once per step.",
     stepPath: (step: string) => "Step " + step + " path",
+    examples: ["/pricing", "/signup"], // what the first two steps show until a path is typed
     add: "Add step",
     remove: "Remove",
     removeStep: (step: string) => "Remove step " + step,
@@ -78,6 +84,19 @@ export const WORDS = {
     title: "CDN IP addresses detected",
     text: (cdn: string, sessions: string, product: string) =>
       `${product} found that ${cdn} of the last ${sessions} sessions came from CDN IP addresses. This usually means that ${product} receives the CDN's address instead of each visitor's address. Currently, ${product} doesn't use IP addresses to verify names. If the DNS record for ${product} goes through Cloudflare, set it to DNS only. If a CDN or load balancer is in front of ${product} on your own domain, set proxy_hops. For details, see`,
+  },
+  /** The dashboard's and Session replay's note while the tabs that versions before 0.6.2 recorded are joined into
+   *  sessions (visit_upgrade): how far it is (done of total, tabs as integer() writes them), or why it hasn't begun:
+   *  too little free disk for the backup it makes first (needed: its size as bytes() writes it), or no backup. */
+  visitUpgrade: {
+    joiningTitle: "Joining tabs into sessions",
+    joining: (done: string, total: string, product: string) =>
+      `${product} versions before 0.6.2 counted each tab as a separate session. ${product} is now joining those tabs into sessions (${done} of ${total}). Until it finishes, the numbers on this page change as it goes. Session counts go down, and each session gets more pages and active time.`,
+    waitingTitle: "Waiting to join tabs into sessions",
+    space: (needed: string | null, product: string) =>
+      `${product} versions before 0.6.2 counted each tab as a separate session. To join those tabs into sessions, ${product} first backs up its database, ${needed ? `which needs ${needed} of free disk space` : "but there isn't enough free disk space"}. Free up space on this disk. ${product} tries again every 30 seconds. Until then, each of those tabs still counts as a session. For details, see`,
+    backup: (product: string) =>
+      `${product} versions before 0.6.2 counted each tab as a separate session. To join those tabs into sessions, ${product} first backs up its database, but it couldn't make the backup. ${product}'s log says why. ${product} tries again every 30 seconds. Until then, each of those tabs still counts as a session. For details, see`,
   },
   visitors: "visitors",
   noVisitorIds: "No visitor IDs in the selected date range",
@@ -141,6 +160,9 @@ export const WORDS = {
   replayWaiting: "Loading the next part…",
   replayNoPage: "No page content was recorded at this point. The replay shows only pointer movements and clicks.",
   replayPosition: "Replay position",
+  /** The session timeline's legend: its grey track, where no one acted then (a stretch drawn shorter, a minute or more
+   *  in which no tab was recording, too: it says how long it lasted). */
+  noActivity: "No activity",
   /** A session of more than one tab (a visit's tabs are one session): how many, each tab by its number, and what the
    *  replay shows: the tab the visitor is active in, or one tab picked (DESIGN.md §6.4). */
   tabCount: (count: string) => `${count} tabs`,
@@ -187,6 +209,7 @@ export const WORDS = {
     visitedPath: (path: string) => `Visited path: ${path}`,
     removePathFilter: "Remove visited path filter",
     noPathMatches: "Try a longer date range or remove the visited path filter.",
+    pathBotsNote: "This filter includes Agent and Human sessions only. Script bot sessions aren't counted.",
     serverOnly: (product: string) => `Country, region, and city data is available only when ${product} runs on a server.`,
     noPlace: "No sessions in the selected date range have a known country.",
     botsNote: "This table includes Agent and Human sessions only. Script bot sessions aren't counted.",

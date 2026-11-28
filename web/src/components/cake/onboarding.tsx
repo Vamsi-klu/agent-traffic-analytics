@@ -63,7 +63,7 @@ export function ExamplePreview({ example }: { example: Example }) {
         <Card variant="flat" size="sm">
           <CardContent className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm">Activity timeline</b><Legend /></div>
-            <SessionTimeline {...timelineView(example.timeline, { compact: true })} />
+            <SessionTimeline view={timelineView(example.timeline, { compact: true })} />
           </CardContent>
         </Card>
       </CardContent>

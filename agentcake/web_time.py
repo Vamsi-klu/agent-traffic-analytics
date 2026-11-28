@@ -29,18 +29,20 @@ session (only then are its stored records read).
                                            landing address
     page_history(con, session_id, url, start) -> [(time, path)]: the timed history of a tab with counted views
     active(first_t, last_t, hidden_ms, hidden_since) -> (active_ms, total_ms) or None without a time
-    session_active(con, tabs) -> (active_ms, total_ms) or None: a session's over its tabs, each tab
-                                           (session_id, first_t, last_t, hidden_ms, hidden_since): the union of the
+    session_active(con, tabs, skip_missing=False) -> (active_ms, total_ms) or None: a session's over its tabs, each
+                                           tab (session_id, first_t, last_t, hidden_ms, hidden_since): the union of the
                                            time each was shown, the time the website was in front (never their sum),
                                            and the time from the first record of any to the last; one tab's active()
-    visible_spans(con, session_id, first_t, last_t) -> [(from, to)]: when its page was shown, followed again from
-                                           every change kept of it (their lengths add up to active()'s active time)
+    visible_spans(con, session_id, first_t, last_t, skip_missing=False) -> [(from, to)]: when its page was shown,
+                                           followed again from every change kept of it (their lengths add up to
+                                           active()'s active time)
     union_ms(spans) -> how long the (from, to) spans of any number of tabs cover together
 
-session_active and visible_spans only read: the database through the connection they are given, and the chunk files
-under the data folder (paths.home(), CAKE_HOME), as streams.read_events reads every replay; they write nothing and open
-no connection of their own (no store.db()). To count a database in another folder (agentcake session-counts --db),
-point CAKE_HOME at that folder while it reads, as evaluation/store.py does.
+session_active, visible_spans and page_history only read: the database through the connection they are given, and the
+chunk files under the data folder (paths.home(), CAKE_HOME), as streams.read_events reads every replay; they write
+nothing and open no connection of their own (no store.db()). To count a database in another folder (agentcake session-counts --db),
+point CAKE_HOME at that folder while it reads, as evaluation/store.py does; with skip_missing, a chunk whose file is
+not there (a copy of the database alone) is left out, so its changes are not followed (streams.read_events).
 """
 import json
 from collections import Counter, namedtuple
@@ -144,7 +146,7 @@ def active(first_t, last_t, hidden_ms, hidden_since):
 TabTime = namedtuple("TabTime", "session_id first_t last_t hidden_ms hidden_since")  # a tab's session_web columns
 
 
-def session_active(con, tabs):
+def session_active(con, tabs, skip_missing=False):
     """(active_ms, total_ms) of a session over its tabs (see the module docstring); None without a time. A session of
     one tab is active() of it; tabs whose times never overlap are read no further, since the union of what they showed
     is then the sum of their active times; otherwise each tab's stretches are followed again (visible_spans)."""
@@ -161,18 +163,18 @@ def session_active(con, tabs):
         shown = sum(active(tab.first_t, tab.last_t, tab.hidden_ms, tab.hidden_since)[0] for tab in timed)
     else:
         shown = union_ms([span for tab in timed
-                          for span in visible_spans(con, tab.session_id, tab.first_t, tab.last_t)])
+                          for span in visible_spans(con, tab.session_id, tab.first_t, tab.last_t, skip_missing)])
     return max(0, shown), max(0, total)
 
 
-def visible_spans(con, session_id, first_t, last_t):
+def visible_spans(con, session_id, first_t, last_t, skip_missing=False):
     """[(from, to)] of first_t … last_t while the session's page was shown: every change kept of it followed from the
     start, as _follow_changes() follows them, the stretches it was hidden left out (a page still hidden at the end is
     hidden until last_t). Their lengths add up to active()'s active time of the same session."""
     if first_t is None or last_t is None:
         return []
     kept = _changes((stream, text, page) for _, stream, text, page in
-                    streams.read_events(con, session_id, [SIGNALS, RAW], with_page=True))
+                    streams.read_events(con, session_id, [SIGNALS, RAW], with_page=True, skip_missing=skip_missing))
     hidden, since, _ = _hidden(kept, None, None)
     if since is not None:
         hidden.append((since, last_t))

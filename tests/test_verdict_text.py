@@ -191,16 +191,42 @@ class JudgingFile(unittest.TestCase):
         words, mapped = verdict_text.judging(), datafiles.load("data/api.json")
         self.assertEqual(set(words["verdicts"]), set(mapped["verdicts"].values()))
         self.assertEqual(set(words["turns"]), set(mapped["agent_turns"].values()))
-        self.assertNotIn("kinds", words, "there are no kinds of agent: they are reasons now")
-        self.assertEqual(set(words["names"]), set(mapped["certainty"].values()) | {"unnamed"})
+        self.assertNotIn("kinds", words, "no kind is a level of its own: what an agent no name fits is says it")
+        certainties = set(mapped["certainty"].values()) | {"unnamed"}
+        self.assertEqual(set(words["names"]), certainties | {"kinds", "operator", "forms", "separator"})
         self.assertEqual(set(words["evidence"]), set(mapped["evidence"].values()), "thin evidence marks a Human")
         self.assertTrue(words["unsure"]["label"] and words["unsure"]["about"], "a stretch that couldn't tell")
-        for level in ("verdicts", "turns", "names", "evidence"):
-            for key, entry in words[level].items():
+        names = words["names"]
+        for level, entries in (("verdicts", words["verdicts"]), ("turns", words["turns"]),
+                               ("evidence", words["evidence"]), ("names", {key: names[key] for key in certainties}),
+                               ("kinds", names["kinds"])):
+            for key, entry in entries.items():
                 with self.subTest(level, key=key):
                     self.assertTrue(entry["label"] and entry["about"])
+        self.assertIn("{operator}", names["operator"]["about"])
         self.assertTrue(words["title"] and words["counted"], "the dashboard's categories block and which visits it counts")
         self.assertNotIn("lead", words, "the block says which visits get a session, not that each gets a verdict")
+
+    def test_the_kinds_after_unnamed_are_categories_attribute_gives_and_the_forms_name_them(self):
+        """What the pages write after Unnamed (or an operator) is a category attribute.py gives an agent no name fits,
+        and a product's forms say theirs with those same words (verdict_text.agent_label)."""
+        names = verdict_text.judging()["names"]
+        given = {"automated", "extension", "cloud_browser"}  # attribute._seen's answers
+        self.assertEqual(set(names["kinds"]), given)
+        self.assertLessEqual(set(names["forms"]["kinds"].values()), given)
+        self.assertEqual(verdict_text.agent_label({"category": "automated"}), "Unnamed · Automated browser")
+        self.assertEqual(verdict_text.agent_label({"category": "local_agent"}), "Unnamed")
+        self.assertEqual(verdict_text.agent_label({"category": "infrastructure", "operator": "OpenAI"}), "OpenAI")
+        self.assertEqual(verdict_text.agent_label({"category": "infrastructure", "operator": "OpenAI",
+                                                   "form": "cloud_browser"}), "OpenAI · Cloud browser")
+        self.assertEqual(verdict_text.agent_label({"display_name": "Muse", "kind": "cloud-agent"}),
+                         "Muse · Cloud browser")
+        self.assertEqual(verdict_text.agent_label({"display_name": "Muse", "kind": "cloud-agent", "form": "extension"}),
+                         "Muse · Browser extension", "the rule that named it says its form")
+        self.assertEqual(verdict_text.agent_label({"display_name": "Grok Bot", "kind": "cloud-agent",
+                                                   "form": "cloud_browser"}), "Grok Bot", "one form: the name alone")
+        forms = {rule.form for rule in env_rules.load_rules().rules} - {None}
+        self.assertLessEqual(forms, given, "a rule's form is one the pages can write")
 
     def test_too_little_data_does_not_say_its_minimum_can_be_changed(self):
         """The behaviour model's minimum number of actions comes with the release (behavior_model.json): neither

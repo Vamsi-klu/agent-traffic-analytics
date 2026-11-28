@@ -15,7 +15,7 @@ export type ReplaySource = {
   /** Its tab's number; null for a session of one tab. */
   tab: number | null
   replay: Pick<ReplayInfo, "start_ms" | "start_url" | "epoch_ms" | "chunks" | "missing">
-  /** Who acted when in it (the cursor's name), and its agent's name. */
+  /** Who acted when in it, and what the pages call its agent (agent_label): the cursor's name for it. */
   segments: Segment[]
   agent: string | null
   /** When its recording starts and ends, on the session's clock. */
@@ -30,10 +30,10 @@ export const playable = (replay: Pick<ReplayInfo, "chunks" | "missing">) =>
 /** The replays a session's page can play: its own, or each tab's (with the session's clock). */
 export function sourcesOf(d: SessionDetail): ReplaySource[] {
   if (!d.tabs) {
-    return [{ id: null, tab: null, replay: d.replay, segments: d.timeline.segments, agent: d.session.agent, start_ms: 0, end_ms: d.timeline.duration_ms }]
+    return [{ id: null, tab: null, replay: d.replay, segments: d.timeline.segments, agent: d.session.agent_label, start_ms: 0, end_ms: d.timeline.duration_ms }]
   }
   return d.tabs.map((t) => ({
-    id: t.id, tab: t.tab, replay: { ...t.replay, epoch_ms: d.replay.epoch_ms }, segments: t.segments, agent: t.agent, start_ms: t.start_ms, end_ms: t.end_ms,
+    id: t.id, tab: t.tab, replay: { ...t.replay, epoch_ms: d.replay.epoch_ms }, segments: t.segments, agent: t.agent_label, start_ms: t.start_ms, end_ms: t.end_ms,
   }))
 }
 

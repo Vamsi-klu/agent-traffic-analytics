@@ -6,8 +6,10 @@ over the sessions that count (visits.py) in the range (no range: every session):
     agent_earlier           Agent sessions of the range's previous period, PostHog's (periods.earlier): as long as
                             the range runs to the end of its current hour or day, right before it (25 hours, 8 days,
                             31 days); null for all time, which has no earlier range
-    agents_seen             sessions per agent name, Agent sessions only; name null: the agents no name fits (Unnamed);
-                            a session whose tabs had two agents counts for each, so the names can add up to more
+    agents_seen             sessions per agent as the pages call it (label: the name, or what the evidence shows of
+                            one no name fits: "Unnamed · Automated browser", "OpenAI", "Unnamed"; name null and its
+                            category then; operator and form, the label's other parts), Agent sessions only; a
+                            session whose tabs had two agents counts for each, so the agents can add up to more
     page_views              the range's page views as PostHog counts $pageview (web_time.py: each page load and each
                             new path within it, not a new query string alone), in every tab of a session; all of them,
                             and by the session's verdict; the sessions recorded before these were counted are filled
@@ -21,8 +23,11 @@ over the sessions that count (visits.py) in the range (no range: every session):
     coverage                what counts as a bot, the Bot number's "?" (coverage.py)
     address_check           on a server, whether the visitor's address it reads is a CDN's own, whatever the filters
                             (address_check.current): the dashboard warns while it is
+    visit_upgrade           after an upgrade from a version before 0.6.2, while some of its tab sessions are not joined
+                            across tabs yet (each counts as a session of its own until then): how many, of how many,
+                            and what it waits for (visit_upgrade.progress); null otherwise
 """
-from agentcake import address_check, config, judging, timezone
+from agentcake import address_check, config, judging, timezone, visit_upgrade
 from agentcake.api import answers, coverage, periods, settings, visits, web
 from agentcake.api.visits import AGENT_VERDICT, VERDICT
 
@@ -45,13 +50,15 @@ def view(request):
         agent_earlier = None if before is None else visits.counts(con, everywhere.between(*before))[AGENT_VERDICT]
         body = {"counts": counts,
                 "agent_earlier": agent_earlier,
-                "agents_seen": [{"name": name, "sessions": n} for name, n in visits.agents(con, scope)],
+                "agents_seen": [{**visits.agent_fields(called), "sessions": n}
+                                for called, n in visits.agents(con, scope)],
                 "page_views": views,
                 "pages_per_session": pages_per_session(views, counts),
                 "latest_agent": latest_agent,
                 "storage": settings.disk(con, config.load_cfg()),
                 "coverage": coverage.coverage(),
-                "address_check": address_check.current(con)}
+                "address_check": address_check.current(con),
+                "visit_upgrade": visit_upgrade.progress(con)}
     finally:
         con.close()
     return answers.ok(body)

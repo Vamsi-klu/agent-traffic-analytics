@@ -66,7 +66,7 @@
     "SessionTab": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "tab", "start_ms", "end_ms", "verdict", "evidence", "agent_turns", "agent", "certainty", "percent", "summary", "layers", "segments", "handoffs", "replay"],
+      "required": ["id", "tab", "start_ms", "end_ms", "verdict", "evidence", "agent_turns", "agent", "agent_label", "agent_category", "agent_operator", "agent_form", "certainty", "percent", "summary", "layers", "segments", "handoffs", "replay"],
       "properties": {
         "id": { "$ref": "common.schema.json#/$defs/Text" },
         "tab": { "$ref": "#/$defs/TabNumber" },
@@ -76,6 +76,10 @@
         "evidence": { "enum": ["thin", null] },
         "agent_turns": { "enum": ["agent_only", "human_agent", null] },
         "agent": { "type": ["string", "null"], "minLength": 1 },
+        "agent_label": { "$ref": "common.schema.json#/$defs/AgentLabel" },
+        "agent_category": { "$ref": "common.schema.json#/$defs/AgentCategory" },
+        "agent_operator": { "$ref": "common.schema.json#/$defs/AgentOperator" },
+        "agent_form": { "$ref": "common.schema.json#/$defs/AgentForm" },
         "certainty": { "enum": ["verified", "likely", null] },
         "percent": { "$ref": "#/$defs/Sure" },
         "summary": { "$ref": "common.schema.json#/$defs/Text" },

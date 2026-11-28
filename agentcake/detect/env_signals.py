@@ -18,7 +18,8 @@ server's log rows (method, path, headers), whose POSTs are the uploads and whose
 
 Both give the same dict, which the rules read:
 
-    {"pages": [{"path", "env", "auto", "botd", "dom_add", "botscent", "hidden_input", "nav": {"headers"},
+    {"pages": [{"path", "env", "auto", "botd", "dom_add", "botscent", "hidden_input", "pointer_input",
+                "nav": {"headers"},
                 "markers": {"list", "from", "spans": [{"marker", "product", "kind", "from", "to"}, ...]}}, ...],
      "collect": {"requests": n, "headers": {name: {"present": k, "values": [...]}}, "ua_as_page", "ip_classes": [...]},
      "viewport_changes": [{"page", "dw", "dh", "doh", "w", "h"}, ...],
@@ -32,6 +33,7 @@ from cake.js on a page view where its mark watch ran, and from the recorder's ch
 a page view where it saw the indicator: markers.py). Header names and event types come from the rule table's "signals"
 section, and so do the page record fields that say how the site owner had set cake.js (script_settings: from cake.js
 only, a setting true when it was on for any page view of the visit; the lab's own scripts had no settings).
+hidden_input and pointer_input come from a page's raw input records (input_signals.py).
 """
 from __future__ import annotations
 
@@ -39,8 +41,9 @@ from collections import Counter, defaultdict, namedtuple
 
 from agentcake import addresses
 from agentcake.datafiles import load
-from agentcake.detect import markers
+from agentcake.detect import hook_frames, markers
 from agentcake.detect.env_rules import load_rules
+from agentcake.detect.input_signals import GEO_ITEM, GEO_LAYOUT, hidden_input, pointer_input
 
 # The lab's report kinds that start a page view: env.js's first report and raw.js's first report of a page.
 ENV_VIEW_START = "load"
@@ -49,8 +52,6 @@ RAW_EVENTS = "raw"
 RRWEB_EVENTS = "rrweb"
 BOTSCENT_ITEM = "lab_botscent"
 DOM_ADD_ITEM = "dom_add"
-GEO_ITEM = "geo"
-GEO_LAYOUT = ("iw", "ih", "ow", "oh", "sx", "sy", "dpr", "sw", "sh")  # raw.js's geo item `g`, in this order
 BOTD_PROP_PREFIX = "botdprop_"  # env.js names BotD's distinctive-property groups botdprop_<kind>
 RRWEB_INCREMENTAL = 3  # protocol: rrweb EventType.IncrementalSnapshot
 RRWEB_META = 4  # protocol: rrweb EventType.Meta (width and height of the viewport at a full snapshot)
@@ -93,8 +94,9 @@ def _globals(scans):
     return out
 
 
-def _auto(autos):
-    """The lab's `auto` layout from one or more reports of it, later reports winning."""
+def _auto(autos, frame_patterns):
+    """The lab's `auto` layout from one or more reports of it, later reports winning; frame_patterns: the signal
+    table's hook_frames, whose tools' frames the kept stacks are read for."""
     if not autos:
         return None
     merged = {}
@@ -106,11 +108,12 @@ def _auto(autos):
     leaks = [auto["runtimeEnableLeak"] for auto in autos if isinstance(auto.get("runtimeEnableLeak"), dict)]
     if leaks:  # the probe runs in rounds; the report with the most rounds has seen the most
         merged["runtimeEnableLeak"] = max(leaks, key=lambda leak: leak.get("rounds") or 0)
-    if "hookHits" in merged:  # only when the page's DOM methods were wrapped; keep the flags, not the stacks
+    if "hookHits" in merged:  # only when the page's DOM methods were wrapped; flags and whose frames, not stacks
         hooks = []
         for auto in autos:
             for hit in auto.get("hookHits") or []:
-                flags = {"fn": hit.get("fn"), **{flag: hit.get(flag) for flag in HOOK_FLAGS}}
+                flags = {"fn": hit.get("fn"), **{f: hit.get(f) for f in HOOK_FLAGS},
+                         **hook_frames.frames(hit.get("stack"), frame_patterns)}
                 if flags not in hooks:
                     hooks.append(flags)
         merged["hookHits"] = hooks
@@ -125,15 +128,6 @@ def _botscent(items):
                 reasons.append(reason)
     last = items[-1]
     return {"reasons": reasons, "type": last.get("type"), "agent_name": last.get("agent"), "version": last.get("ver")}
-
-
-def _hidden_input(items, watch):
-    """botscent's hidden-document checks over raw input records: trusted input while the document was hidden, the
-    pointer presses among it, and the part that arrived while the hidden document still reported focus."""
-    hidden = [it for it in items if it.get("ty") in watch["events"] and it.get("tr") == 1 and it.get("vs") == 0]
-    return {"trusted_hidden": len(hidden),
-            "trusted_pointerdown": sum(1 for it in hidden if it.get("ty") == watch["pointer"]),
-            "trusted_focused": sum(1 for it in hidden if it.get("hf") == 1)}
 
 
 def _headers(headers, names):
@@ -213,7 +207,7 @@ def _assemble(parts_per_page, collect_requests, settings):
         page = {"path": parts.path}
         if parts.env is not None:
             page["env"] = parts.env
-        auto = _auto(parts.autos)
+        auto = _auto(parts.autos, settings.get("hook_frames"))  # a table without it: the bundled one
         if auto is not None:
             page["auto"] = auto
         if parts.botd is not None:
@@ -222,7 +216,8 @@ def _assemble(parts_per_page, collect_requests, settings):
             if parts.dom_watch:  # without the DOM watch, no dom_add record means unknown, not "nothing added"
                 page["dom_add"] = [{key: item.get(key) for key in DOM_FIELDS}
                                    for item in parts.items if item.get("ty") == DOM_ADD_ITEM]
-            page["hidden_input"] = _hidden_input(parts.items, settings["hidden_input"])
+            page["hidden_input"] = hidden_input(parts.items, settings["hidden_input"])
+            page["pointer_input"] = pointer_input(parts.items, settings["pointer_input"])
         if parts.botscent:
             page["botscent"] = _botscent(parts.botscent)
         if parts.nav is not None:

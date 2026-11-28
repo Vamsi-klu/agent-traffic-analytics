@@ -6,7 +6,7 @@
 // show at once (the registration card is shot with register/first-run, shots.mjs PAGE_ANSWERS). A session's sample is
 // fixtures/session.json or fixtures/session/<id>.json; its replay chunks are fixtures/replay/<id>/<n>.json
 // (recorded by scripts/replay-fixtures.mjs), and a tab's of a session of several tabs (…/replay?tab=<id>, one of the
-// sample's tabs) fixtures/replay/<tab id>/<n>.json (scripts/tab-sample.mjs).
+// sample's tabs) fixtures/replay/<tab id>/<n>.json (scripts/tab-sample.mjs, idle-sample.mjs).
 // fixtureApi({ set: "library" }) answers from fixtures/library/<endpoint>.json first: cake's own answers on the fixed
 // test library at a fixed moment (written from the maintainers' recordings), for the pages shot on real data; other endpoints
 // fall back to the samples above.
@@ -97,8 +97,9 @@ function funnelReport(example, paths) {
   return { steps: paths.map((path) => ({ path, agent: 0, human: 0 })) }
 }
 
-/** The sample list, filtered by verdict, turns, agent and any visited paths available in the sample details. A
- *  cursor asks for the next page, which the sample doesn't have. */
+/** The sample list, filtered by verdict, turns, agent (a named agent's label, or its product's name for all its
+ *  forms, as agentcake/api/visits.py's Scope.agent) and any visited paths available in the sample details. A cursor asks
+ *  for the next page, which the sample doesn't have. */
 function sessionsPage(page, params) {
   if (params.get("cursor")) return { ...page, results: [], next: null }
   const agent = params.get("agent"), pathname = params.get("path")
@@ -108,15 +109,16 @@ function sessionsPage(page, params) {
     if (!(value in page.counts)) throw new Error(`${param} must be one of ${Object.keys(page.counts).join(", ")}`)
     return [[field, value]]
   })
-  const names = (s) => (s.agents ?? [s]).map((a) => a.agent ?? a.name) // a session two agents acted in matches either
+  // the named agents of a session, as AgentName: a session two agents acted in matches either
+  const named = (s) => (s.agents ?? [{ name: s.agent, label: s.agent_label }]).filter((a) => a.name)
   const scoped = pathname ? page.results.filter((s) => s.verdict !== "bot" &&
     sessionSample(s.id)?.pages.some((view) => view.path.split("?")[0] === pathname)) : page.results
-  const listed = agent ? scoped.filter((s) => names(s).includes(agent)) : scoped
+  const listed = agent ? scoped.filter((s) => named(s).some((a) => a.label === agent || a.name === agent)) : scoped
   const results = listed.filter((s) => picked.every(([field, value]) => s[field] === value))
   if (pathname) {
     const counts = Object.fromEntries(Object.keys(page.counts).map((group) => [group,
       listed.filter((s) => group === "all" || [s.verdict, s.agent_turns, s.evidence].includes(group)).length]))
-    const agent_names = [...new Set(scoped.filter((s) => s.verdict === "agent").flatMap(names).filter(Boolean))]
+    const agent_names = [...new Set(scoped.filter((s) => s.verdict === "agent").flatMap((s) => named(s).map((a) => a.label)))]
     return { ...page, counts, agent_names, results, total: results.length, next: null }
   }
   // the sample holds one page of a longer list: its counts say how many one filter keeps, the rows how many two keep

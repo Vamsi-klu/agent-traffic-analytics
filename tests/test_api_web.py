@@ -171,7 +171,10 @@ class Answers(WebCase):
         self.record("e" * 32, "agent", VISITORS[0], page={}, pages=3, agent="Comet")
         self.record("f" * 32, "mixed", VISITORS[1], page={}, agent="Comet")  # Human + agent is an Agent session too
         self.name(TABS[4], "Googlebot")
-        self.assertEqual(self.get()["agents"], [
+        self.assertEqual([(agent["name"], agent["label"], agent["category"]) for agent in self.get()["agents"]],
+                         [("Comet", "Comet", None), (None, "Unnamed", None)], "an agent kept without a category: Unnamed")
+        self.assertEqual([{key: value for key, value in agent.items() if key not in ("label", "category", "operator", "form")}
+                          for agent in self.get()["agents"]], [
             {"name": "Comet", "sessions": 2, "visitors": 2, "page_views": 4, "active_ms": 60_001, "pages_per_session": 2},
             {"name": None, "sessions": 1, "visitors": 1, "page_views": 1, "active_ms": 1, "pages_per_session": 1}])
 

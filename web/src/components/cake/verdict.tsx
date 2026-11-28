@@ -1,14 +1,14 @@
 // The session categories — one colour, one icon, one word each, everywhere. DESIGN.md §3.1
 // The verdict (Human, Agent, Bot) is VerdictBadge, with ThinEvidenceTag beside a Human session cake couldn't tell; an
-// Agent session's split (Agent only, Human + agent) is TurnsBadge; which agent is AgentTag (avatar.tsx) with how sure
-// its name is inside it, or UnnamedTag with the one grey avatar. A stretch or a layer that couldn't tell reads Unknown
+// Agent session's split (Agent only, Human + agent) is TurnsBadge; which agent is AgentTag (avatar.tsx): its label with
+// how sure a name is inside it, the grey avatar for every label that starts with Unnamed. A stretch or a layer that couldn't tell reads Unknown
 // in the same badge. The words are judging.en.json's (src/lib/taxonomy.ts).
 import { Bot, CircleDashed, CircleHelp, Cpu, Hand, User, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import type { Actor, AgentTurns, Verdict } from "@/data/types"
-import { TAXONOMY, UNNAMED } from "@/lib/taxonomy"
+import { TAXONOMY } from "@/lib/taxonomy"
 import { cn } from "@/lib/utils"
-import { AgentAvatar } from "./avatar"
+import { WORDS } from "@/lib/words"
 import { Hint } from "./bits"
 import { segClass, type SegKind } from "./timeline"
 
@@ -97,31 +97,23 @@ export function WhoBadge({ who, percent, className }: { who: Look | Actor | "hum
   return <VerdictBadge verdict={who} percent={percent} className={className} />
 }
 
-/** An agent no product or tool name fits, with the one grey avatar where AgentTag holds a named agent's, its sentence
- *  on hover and on focus: what was seen is in its reasons. */
-export function UnnamedTag({ className }: { className?: string }) {
-  return (
-    <Hint text={TAXONOMY.names.unnamed.about} focusable>
-      <Badge variant="tag" className={className}>
-        <span className="inline-flex"><AgentAvatar name={UNNAMED} className="size-4" /></span>{UNNAMED}
-      </Badge>
-    </Hint>
-  )
-}
 
-/** Small square colour key, used in legends and next to KPI labels. */
-export function Swatch({ kind, className }: { kind: SegKind | "mixed"; className?: string }) {
-  const cls = kind === "mixed" ? "pattern-mixed-solid" : segClass[kind]
+/** Small square colour key, used in legends and next to KPI labels; track: the session timeline's own colour where no
+ *  one acted, framed in Minimal too so it shows on a card. */
+export function Swatch({ kind, className }: { kind: SegKind | "mixed" | "track"; className?: string }) {
+  const cls = kind === "mixed" ? "pattern-mixed-solid" : kind === "track" ? "bg-card minimal:border minimal:border-input minimal:bg-secondary" : segClass[kind]
   return <span aria-hidden className={cn("inline-block size-3 shrink-0 rounded-sm border-2 border-line minimal:size-2.5 minimal:rounded-full minimal:border-0", cls, className)} />
 }
 
-/** unknown: whether the chart draws Unknown too (the active time chart has Human and Agent only). */
-export function Legend({ className, unknown = true }: { className?: string; unknown?: boolean }) {
+/** unknown: whether the chart draws Unknown too (the active time chart has Human and Agent only); track: the session
+ *  timeline's grey, No activity (its shortened stretches too). */
+export function Legend({ className, unknown = true, track = false }: { className?: string; unknown?: boolean; track?: boolean }) {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-bold text-muted-foreground minimal:font-medium", className)}>
       <span className="inline-flex items-center gap-1.5"><Swatch kind="h" />{VERDICTS.human.label}</span>
       <span className="inline-flex items-center gap-1.5"><Swatch kind="a" />{VERDICTS.agent.label}</span>
       {unknown && <span className="inline-flex items-center gap-1.5"><Swatch kind="u" />{VERDICTS.unknown.label}</span>}
+      {track && <span className="inline-flex items-center gap-1.5"><Swatch kind="track" />{WORDS.noActivity}</span>}
     </div>
   )
 }

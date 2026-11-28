@@ -69,7 +69,7 @@
       }
     },
     "agents": {
-      "description": "Top agents: the range's Agent sessions (Agent only and Human + agent, never a bot) by agent name, most sessions first, then the name, as /api/overview's agents_seen; each counted as the cards count it.",
+      "description": "Top agents: the range's Agent sessions (Agent only and Human + agent, never a bot) by agent as the pages call it, most sessions first, then the label, as /api/overview's agents_seen; each counted as the cards count it.",
       "type": "array",
       "items": { "$ref": "#/$defs/AgentNumbers" }
     },
@@ -118,12 +118,16 @@
       }
     },
     "AgentNumbers": {
-      "description": "One agent's Agent sessions in the range (name null: the ones no name fits, Unnamed): how many, their distinct visitor ids (null when none has one), their page views, their average active time (ms; null without a time) and page views per session.",
+      "description": "One agent's Agent sessions in the range, by what the pages call it (label; name null and its category for one no name fits): how many, their distinct visitor ids (null when none has one), their page views, their average active time (ms; null without a time) and page views per session.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "sessions", "visitors", "page_views", "active_ms", "pages_per_session"],
+      "required": ["name", "label", "category", "operator", "form", "sessions", "visitors", "page_views", "active_ms", "pages_per_session"],
       "properties": {
         "name": { "$ref": "common.schema.json#/$defs/NullableText" },
+        "label": { "$ref": "common.schema.json#/$defs/Text" },
+        "category": { "$ref": "common.schema.json#/$defs/AgentCategory" },
+        "operator": { "$ref": "common.schema.json#/$defs/AgentOperator" },
+        "form": { "$ref": "common.schema.json#/$defs/AgentForm" },
         "sessions": { "$ref": "common.schema.json#/$defs/Count" },
         "visitors": { "$ref": "#/$defs/Visitors" },
         "page_views": { "$ref": "common.schema.json#/$defs/Count" },

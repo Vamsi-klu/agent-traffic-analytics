@@ -49,6 +49,36 @@ class PageViewTest(unittest.TestCase):
         self.assertEqual((pages[0]["env"]["webdriver"], pages[0]["dom_add"][0]["disp"]), (False, "contents"))
         self.assertEqual((pages[2]["env"]["webdriver"], pages[2]["dom_add"][0]["disp"]), (True, "block"))
 
+    def test_a_watched_lookup_says_whose_frame_its_stack_shows(self):
+        # a frame that begins with pptr: is Puppeteer's; UtilityScript's evaluate of code with no address is
+        # Playwright's; the same words in a page's own script address (a host named pptr, UtilityScript.js) are not
+        stacks = {"    at f (pptr:evaluate;fill%20(x)%3A1%3A2):1:80": (True, False),
+                  "    at pptr:internal:1:2": (True, False),
+                  "    at f (http://pptr:8080/app.js:1:2)": (False, False),
+                  "    at UtilityScript.evaluate (<anonymous>:290:30)": (False, True),
+                  "    at UtilityScript.load (https://example.com/js/UtilityScript.js:1:2)": (False, False),
+                  "    at f (https://example.com/js/UtilityScript.js:1:2)": (False, False),
+                  "    at f (__puppeteer_evaluation_script__:1:2)": (True, False),
+                  "    at read (https://example.org/assets/__puppeteer_evaluation_script__.js:5:4)": (False, False),
+                  "    at f (https://example.org/app(pptr:2).js:1:2)": (False, False),
+                  "    at g (https://example.org/a.js:1:2) |     at pptr:evaluate;x:1:2": (True, False),
+                  "    at pptr:ready (https://example.org/app.js:2:36)": (False, False),
+                  "    at h (https://example.org/a.js:1:2) |     at pptr:ready": (False, False),
+                  "    at pptr:internal:ready (https://shop.example/events.js:1:98)": (False, False),
+                  "    at UtilityScript.load (<anonymous>:1:39)": (False, False)}
+        for stack, (pptr, utility) in stacks.items():
+            with self.subTest(stack):
+                hit = {"fn": "querySelector", "pptr": "pptr:" in stack, "stack": stack}
+                payloads = [env_report("summary", "/", auto={"hookHits": [hit]})]
+                kept = env_signals.from_lab(payloads)["pages"][0]["auto"]["hookHits"][0]
+                self.assertEqual((kept["pptrFrame"], kept["utilityScriptFrame"]), (pptr, utility))
+        no_stack = env_signals.from_lab([env_report("summary", "/", auto={"hookHits": [{"fn": "querySelector",
+                                                                                         "pptr": True}]})])
+        self.assertNotIn("pptrFrame", no_stack["pages"][0]["auto"]["hookHits"][0])  # unknown, not a miss
+        empty = env_signals.from_lab([env_report("summary", "/", auto={"hookHits": [{"fn": "querySelector",
+                                                                                      "pptr": True, "stack": " "}]})])
+        self.assertNotIn("pptrFrame", empty["pages"][0]["auto"]["hookHits"][0])  # no frame text to read either
+
     def test_env_reports_merge_into_the_most_complete_values(self):
         payloads = [
             env_report("load", "/", env={"webdriver": True}, auto={
@@ -69,7 +99,8 @@ class PageViewTest(unittest.TestCase):
         self.assertEqual(auto["globals"]["botd_props"], ["selenium"])
         self.assertTrue(auto["permissions"]["mismatch"])
         self.assertEqual(auto["hookHits"], [{"fn": "querySelector", "pptr": False, "utilityScript": True,
-                                             "puppeteerEval": False}])
+                                             "puppeteerEval": False, "pptrFrame": False,
+                                             "utilityScriptFrame": False}])
         self.assertEqual(page["botd"], {"result": {"bot": True}})
         self.assertEqual(page["env"], {"webdriver": True})
 
@@ -221,8 +252,11 @@ class CakeFormatTest(unittest.TestCase):
                           "hist": 1, "hook_dom": False}]}
         signals = env_signals.from_cake([example])
         no_input = {"trusted_hidden": 0, "trusted_pointerdown": 0, "trusted_focused": 0}
+        no_pointer = {"presses": 0, "presses_above_zero": 0, "presses_after_move": 0, "press_places": 0,
+                      "move_places": 0, "fractional_move_places": 0, "dpr_min": 2}
         # cake.js always watches the DOM: raw records and no dom_add record mean nothing was added (known)
-        self.assertEqual(signals["pages"], [{"path": "/demo", "dom_add": [], "hidden_input": no_input}])
+        self.assertEqual(signals["pages"], [{"path": "/demo", "dom_add": [], "hidden_input": no_input,
+                                             "pointer_input": no_pointer}])
         self.assertEqual(signals["viewport_changes"], [])
         self.assertNotIn("collect", signals)
         result = evaluate(signals)
@@ -293,7 +327,8 @@ class CakeFormatTest(unittest.TestCase):
                                                          "stack": "UtilityScript.evaluate"}]}])
         auto = env_signals.from_cake([hooked])["pages"][0]["auto"]
         self.assertEqual(auto["hookHits"], [{"fn": "querySelector", "pptr": False, "utilityScript": True,
-                                             "puppeteerEval": False}])
+                                             "puppeteerEval": False, "pptrFrame": False,
+                                             "utilityScriptFrame": False}])
 
     def test_the_page_records_say_how_the_site_owner_had_set_the_page_script(self):
         def page_view(pv, n, **page):

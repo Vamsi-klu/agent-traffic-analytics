@@ -24,6 +24,12 @@ export function duration(ms: number): string {
   return `${Math.floor(s / HOUR_S)}h ${pad2(Math.floor((s % HOUR_S) / MINUTE_S))}m`
 }
 
+/** A length where duration() doesn't fit (a break on a narrow timeline): whole minutes, else seconds: 1106000 → "18m". */
+export function shortDuration(ms: number): string {
+  const s = Math.floor(ms / SECOND_MS)
+  return s < MINUTE_S ? `${s}s` : s < HOUR_S ? `${Math.floor(s / MINUTE_S)}m` : `${Math.floor(s / HOUR_S)}h`
+}
+
 /** A size in binary units like cake's command line, one decimal unless whole: 3328599654 → "3.1 GB", 2^33 → "8 GB". */
 export function bytes(n: number): string {
   let value = n, unit = 0

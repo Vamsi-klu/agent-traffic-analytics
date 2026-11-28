@@ -103,15 +103,24 @@ def _title(con, summary, parts, shown, rests, acting):
                    for index, (part, one) in enumerate(zip(parts, shown)) if index in acting
                    for turn in one_tab.told(one.runs, one.judged)),
                   key=lambda item: item[0])  # by the turn alone: tabs' turns of one moment keep the tabs' order
-    return one_tab.title(summary["verdict"], summary["agent_turns"], merged, summary["agent"],
+    lead = summary["agent"] or next((visits.who_of(part.verdict, part.detail) for part in parts
+                                     if part.verdict == summary["verdict"]), None)
+    return one_tab.title(summary["verdict"], summary["agent_turns"], merged, lead,
                          [run for run, _ in told], summary["evidence"], why=shown[rests].why,
                          agent_acted=any(one.agent_acted for one in shown), agents=[agent for _, agent in told])
 
 
 def _agent_of(part):
-    """(name, identity) of a tab's agent: its name, or None and its tab for an agent no name fits."""
+    """(who, identity) of a tab's agent: its name; for an agent no name fits, what its evidence shows (visits.who_of)
+    and its tab."""
     name = visits.agent_of(part.verdict, part.detail)
-    return name, name if name else part.tab
+    return (name, name) if name else (visits.who_of(part.verdict, part.detail), part.tab)
+
+
+def _called(part):
+    """A tab's agent as the session list's rows give one: its name, label, category, operator and form
+    (visits.session_agent_fields)."""
+    return visits.session_agent_fields(visits.called_of(part.verdict, part.detail))
 
 
 def _crossings(shown, epoch, length, acting):
@@ -144,8 +153,8 @@ def _server(parts, shown):
 def _tab(part, one, epoch, length, crossed):
     return {"id": part.id, "tab": part.tab, "start_ms": _at(part.epoch, epoch, length),
             "end_ms": _at(tabs.end_of(part), epoch, length), "verdict": part.verdict, "evidence": part.evidence,
-            "agent_turns": part.turns, "agent": visits.agent_of(part.verdict, part.detail),
-            "certainty": visits.certainty_of(part.verdict, part.detail), "percent": one.percent,
+            "agent_turns": part.turns, **_called(part), "certainty": visits.certainty_of(part.verdict, part.detail),
+            "percent": one.percent,
             "summary": one.summary, "layers": one.layers, "segments": one.segments,
             "handoffs": _in_time(one.handoffs + crossed),
             "replay": {key: one.replay[key] for key in TAB_REPLAY}}

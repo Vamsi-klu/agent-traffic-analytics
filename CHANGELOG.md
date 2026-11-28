@@ -3,28 +3,171 @@
 Every release of AgentCake, newest first. Each release's files and their `SHA256SUMS` are on
 [GitHub Releases](https://github.com/tartini-ai/agent-traffic-analytics/releases).
 
-## 0.6.3 (unreleased)
+## 0.6.3
 
-A Muse or Grok Bot session is now shown as Human + agent only when its timeline shows the agent acting and a
-hand-off.
+A path on the dashboard opens its sessions in Session replay, a new Path funnel counts the sessions that view pages in
+a set order, a session can be deleted from its replay page, and a session's timeline is one bar again, however many
+tabs it had. An agent AgentCake can't name is labelled by what the evidence shows, such as Unnamed · Automated browser.
+Grok Bot is told apart from Muse, Muse's Chrome extension gets its name, and more automated browsers are named
+Playwright or Puppeteer. A Muse or Grok Bot session whose actions look like a person's is now shown as Agent only,
+unless its timeline shows the agent acting and a hand-off.
 
 ### Upgrading from 0.6.2
 
 - To upgrade a server, follow "Upgrading" in [`SERVER.md`](SERVER.md#upgrading). On a computer, give your coding agent
   the instructions in [`README.md`](README.md) again. It asks you before it stops the running version. Your site key
   and your data stay the same.
-- `deploy/cake.service`, `deploy/Caddyfile`, `docker-compose.yml`, `Dockerfile` and the database's format are the
-  same as in 0.6.2.
+- `deploy/cake.service`, `deploy/Caddyfile`, `docker-compose.yml` and `Dockerfile` are the same as in 0.6.2. The
+  database gains one small table, `deletions`, which AgentCake adds by itself when it opens the database; 0.6.2 can
+  still open it.
 - After the upgrade, AgentCake classifies the sessions it already has again with the new rules. A session is
   classified again when you open it, and the others in the background, newest first. A session whose replay was
   removed to free space keeps its 0.6.2 classification.
 
+### Dashboard and Session replay
+
+- **Paths open their sessions**: a path in the dashboard's Paths table opens Session replay with the sessions that
+  viewed it, in any of their tabs, as a row of Sources, Devices or Geography opens its sessions. The list keeps the
+  dashboard's date range and the table's choice of All, Agent or Human. A tag in its filter bar names the path, and
+  Remove filter beside it removes only the path.
+- **Path funnel**, a new card under Paths: enter two or more page paths in the order a visit should view them, such as
+  `/pricing` and `/checkout`, and run it. For each step it shows how many sessions reached it after the steps before
+  it, as a share of the sessions at the first step, and how many dropped off since the step before, in all and for
+  Agent and Human. A session counts once at each step, whichever of its tabs viewed the page, and a Human + agent
+  session counts as Agent. The steps are kept in the page's address.
+- **Delete session**, beside the link back to Session replay on a session's replay page, deletes that session, with
+  its replay and every tab, once you confirm, and nothing more: a later session of the same tab stays. The session
+  list opens again with its filters. If a backup or `cake.log` can't be cleaned, the page says so, and choosing Delete
+  session again before you leave the page finishes it. After that, `agentcake delete --session <id>` with the same
+  Session ID finishes it, and deletes nothing more either.
+- These three were contributed by Vamsi-klu in [#14](https://github.com/tartini-ai/agent-traffic-analytics/pull/14).
+
+### Local page
+
+- A session's timeline is one bar for the whole visit again, however many tabs it had, with no tab drawn on it. Its
+  grey means no one acted then, and a minute or more with no tab recording is shortened to a grey stretch, which on the
+  session page says how long it lasted. A session's row in Session replay has one line too, instead of a line for
+  each tab, and Why this classification picks its tab from a menu, as the replay does.
+- An agent AgentCake can't name isn't just Unnamed anymore: its label says what the evidence shows, such as Unnamed ·
+  Automated browser, Unnamed · Cloud browser or Unnamed · Browser extension, or the company whose published agent IP
+  range the visit came from, such as OpenAI. Unnamed alone means the evidence shows nothing more.
+- A product that comes in more than one form shows the form after its name, such as Muse · Cloud browser. The
+  dashboard's agents and Top agents list each label on its own row.
+- On the dashboard, an agent whose product comes in more than one form links to that form's sessions, such as Muse ·
+  Cloud browser, and Session replay's agent filter lists each form on its own, by its own count.
+- On a phone, the session page fits the screen: its replay, timeline and tables no longer run past the right edge.
+- Links in tables, such as the paths in Paths and the times in All actions, are 32 px tall, so they're easier to tap.
+- Below 1024 px wide, the top bar shows only its icons, so the Style menu stays in view.
+
 ### Detection
 
-- A session of Muse or Grok Bot, which drive their own cloud browser, is no longer shown as Human + agent unless its
-  timeline shows the agent acting and a hand-off: human-looking actions there count as the agent's. A takeover the
-  timeline shows, where the agent acts and then a human takes over its live view, is still Human + agent. The
-  session's reasons say why.
+- Muse and Grok Bot drive their own cloud browser, where a person can act only by taking over from the agent. A
+  session AgentCake names Muse or Grok Bot, whose actions look like a person's, is now Agent only: those actions count
+  as the agent's, and the session's reasons say why. It is still Human + agent when its timeline shows the agent acting
+  and a hand-off, in either order: a person who takes over the live view from the agent, or who signs in before the
+  agent goes on. The rule needs the name: a cloud browser AgentCake can't name is judged as before. Contributed by
+  Vamsi-klu in [#10](https://github.com/tartini-ai/agent-traffic-analytics/pull/10).
+- Grok Bot has one name. A session whose User-Agent has the GrokAgent token is now named Grok Bot instead of
+  GrokAgent, and the lists name xAI as Grok Bot's operator. Lists that AgentCake downloaded before the upgrade give it
+  the same name. Vamsi-klu contributed the merge of the two names in
+  [#8](https://github.com/tartini-ai/agent-traffic-analytics/pull/8).
+- Grok Bot's cloud computer now runs 1Password, as Muse's cloud browser does, so AgentCake 0.6.2 named its sessions
+  Muse. AgentCake now tells the two apart by the browser's brand list and names Grok Bot sessions Grok Bot. A cloud
+  browser with 1Password that reports no brand list is an agent without a name.
+- Grok Bot's cloud computer is now also named by its machine: Linux with Chrome 139 or later, graphics drawn in
+  software by SwiftShader's Subzero, the Google Chrome brand, a 1920 × 1200 screen, 6 processor cores and 16 GB of
+  memory. Grok Bot keeps its name if its computer stops running 1Password.
+- AgentCake now names Muse's Chrome extension, as Likely, by the overlay it adds to the page while it acts, and shows
+  such a session as Muse · Browser extension. The overlay only names an agent that the session's other evidence found
+  when nothing else names it: on its own it changes nothing, and a person stays Human.
+- AgentCake now names an automated browser it couldn't name as Playwright or Puppeteer, as Likely, when one of its
+  pages has that tool's default size. For Playwright, that's a 1280 × 720 page on a screen of the same size. For
+  Puppeteer, it's an 800 × 600 page in a wider window. With Extra automation detection on, the tool's own frames on
+  the call stack of your site's document lookups name it too. The session's class and row stay the same. When other
+  evidence points to a name, such as an agent product's trace or indicator, the default size names no tool.
+- A session named after an automation tool, such as Selenium or curl, now says "The automation tool is Selenium.
+  This can be an AI tool working for a human or a script." It no longer also says that the browser doesn't show
+  which tool. A session that keeps an earlier version's classification, because its replay was removed to free
+  space, reads the same way.
+- When a session's name comes from a product's trace, its reason now says that AgentCake has seen this trace from the
+  product, rather than that the trace belongs to it.
+- A browser that draws its graphics in software, or that reports only the Chromium brand, is no longer taken for an
+  agent on these signs alone, or with only the DevTools connection that open DevTools leave. A person on a virtual
+  machine without a graphics card, using a plain Chromium build, now stays Human. With agent-like behavior or another
+  trace, such a session is an Agent as before.
+- AgentCake now reads how mouse presses arrive in Chrome and other Chromium browsers on a computer. When every press
+  on a page, at two or more spots, reports no pressure and lands exactly where the pointer last moved, as a program's
+  clicks through the DevTools protocol do, the session's reasons say so. With agent-like behavior, or with a trace
+  that only an agent or an automation tool leaves, the session is an Agent. Clicks from screen readers and other
+  assistive tools don't move the pointer, so they don't match. Pointer moves that all land on whole pixels on a
+  high-resolution screen only add a reason.
+- The lists that ship with AgentCake were built on 2026-11-28. They have 34 more names, all but one from PostHog's
+  list, such as Claude Code, OpenAI File Downloader and Kagibot. Bravebot is now Brave's search crawler, KeenableBot is
+  named Keenable, and OpenAI's published addresses for ChatGPT-User have 115 more blocks.
+
+### Evaluation
+
+- `agentcake eval`'s report has a table of recording cohorts: the labels that `mode_cohorts` in
+  `agentcake/data/eval.json` names, counted on their own, per task and answer. The table only reports, and every
+  session still counts everywhere else. Its first labels are Antigravity's: `agy`, its built-in browser agent, and
+  `agy-human`, a person browsing in its built-in browser. A recording labelled `agy-human` is a clean human
+  recording, which threshold A1 counts. See [`eval/README.md`](eval/README.md#recording-cohorts). The table first
+  came in Vamsi-klu's [#9](https://github.com/tartini-ai/agent-traffic-analytics/pull/9).
+- The report's A1 lines also say how many human sessions were judged Human + agent, when any were. The held-out
+  scoreboard names Antigravity's built-in browser `antigravity-browser`, as the lists do.
+- Threshold A6 counts an automated browser that has a name as right when its class and row are right, because its
+  reasons now name the tool. One without a name still needs the reason that says the browser doesn't show which
+  tool.
+
+### Local API
+
+- `GET /api/funnel?range=&step=&step=` is new: the Path funnel's Agent and Human sessions at each step. Each step is
+  a path that starts with `/`, without a query string or fragment; fewer than two steps, or any other step, gets 400.
+- `GET /api/sessions` takes `path`: only the Agent and Human sessions that viewed that exact path, in any of their
+  tabs.
+- `POST /api/delete` takes `{"visit": "<id>"}`: exactly that visit, every tab of it, as the replay page sends it. Its
+  answer gives each backup's `cleaned` and `error`, and `log_error` when `cake.log` couldn't be rewritten; a backup
+  that can't be cleaned no longer stops the others or makes the answer 500.
+- The API gives each agent's operator and form beside its label: `operator` and `form` on agents, `agent_operator` and
+  `agent_form` on sessions and their tabs.
+- `GET /api/overview` and `GET /api/sessions` give `visit_upgrade`: after an upgrade from a version before 0.6.2, how
+  many of the tabs that version recorded are still to be joined into sessions across tabs, of how many, and what the
+  joining waits for (`space`, with `needed_bytes`, or `backup`); `null` otherwise.
+
+### Fixes
+
+- `agentcake session-counts --db <file>` counts a copy of `cake.db` without the `replays/` folder beside it, such as
+  the one in `backups/`, instead of stopping with an error. Replay chunks it can't find change only the active time of
+  a session whose tabs were shown at the same time.
+- A deletion, from Delete session, Delete all data or `agentcake delete --session <id>`, goes on past a backup it can't
+  clean or rewrite, and past a file in `backups/`, or `backups/` itself, that it can't open, and says so. Running it
+  again finishes the cleaning and the rewriting, Delete all data too once no session is left. In 0.6.2, such a backup
+  stopped the deletion with an error.
+- After an upgrade from 0.6.0 or 0.6.1, AgentCake joins the tabs of the sessions it already has into sessions across
+  tabs as soon as it starts, all at once. In 0.6.2, this began 30 seconds after the start and went on for 5 seconds
+  every 30 seconds, and until it ended, the dashboard counted each older tab as a session of its own. Until it ends,
+  the dashboard and Session replay now say so at the top, with how many of the tabs it has joined, or how much free
+  disk the backup it makes first needs.
+
+### Documentation
+
+- [`THIRD_PARTY.md`](THIRD_PARTY.md) lists the Playwright, Puppeteer and puppeteer-extra source that the new naming
+  rules follow.
+- The README ends with an FAQ, in English and in Chinese, with 10 questions, each folded: what a session and active
+  time are, what Human, Agent, Script bot and limited evidence mean, and how Human and Agent visitors and page views
+  are counted. The answers on sessions and on Human, Agent and Script bot in [`docs/FAQ.md`](docs/FAQ.md) say the same.
+- The README has a new animation: it scrolls through the dashboard to Sources by UTM campaign, opens one campaign's
+  sessions, then replays a hand-off from Claude in Chrome to a human.
+- The README and the FAQ say that the Path funnel leaves out Script bot sessions, and the FAQ that a path's list in
+  Session replay does too. `PRIVACY.md`, `SERVER.md` and the privacy notice template's notes give Delete session as the
+  first way to delete a session, and say what to do when cleanup isn't finished.
+- [`SERVER.md`](SERVER.md) now says what a server without `trust_lb` can't do: check published IP ranges, show a
+  company's name for an agent it can't name, match imported log lines, or compare an upload's network with the page
+  request's. The privacy notice template now names the visit's identifier in local storage, and says that a visitor
+  identifier is replaced after a year without a page view.
+- To go back to the previous release with Docker Compose, "Upgrading" in [`SERVER.md`](SERVER.md#upgrading) now says
+  to run `docker compose build` in the previous release folder. Each release builds an image of the same name, and
+  Docker's containerd image store doesn't keep the previous image.
 
 ## 0.6.2
 

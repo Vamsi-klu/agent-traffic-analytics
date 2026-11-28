@@ -1,7 +1,7 @@
 // A session of more than one tab in Chromium, against the built app and the samples (src/data/fixtures/session/4c2d-71:
-// two recorded replays, the second tab opening 20 s in; scripts/tab-sample.mjs): its row says how many tabs and draws a
-// line per tab; its page says how many, has a track per tab, names the tab on the stage, has the tab menu and a Tab
-// column in its tables, and shows each tab's own reasons. Following the visitor, the replay moves to the second tab's
+// two recorded replays, the second tab opening 20 s in; scripts/tab-sample.mjs): its row says how many tabs and draws one
+// line, as any row; its page says how many, draws one timeline without the tabs, names the tab on the stage, has the
+// tab menu and a Tab column in its tables, and shows each tab's own reasons. Following the visitor, the replay moves to the second tab's
 // replay where the agent there acts, reading its chunks with ?tab=; picking a tab shows it at the same moment; an
 // address that named a tab opens with it picked. A session of one tab shows none of it and asks no tab. Usage:
 // node --test tests/
@@ -30,7 +30,8 @@ const tabsAsked = (requests, id) => requests.map((u) => new URL(u)).filter((u) =
 const stageTab = (page) => page.locator("[data-stage-tab]").innerText()
 const position = (page) => page.getAttribute("[role=slider]", "aria-valuenow").then(Number)
 
-/** Clicks the first track at a session moment and waits until the replay is there. */
+/** Clicks the timeline at a session moment and waits until the replay is there (this sample has no break: the bar is
+ *  to scale). */
 async function clickTimelineAt(page, ms, durationMs) {
   const bar = page.locator("[data-timeline-bar]").first()
   await bar.scrollIntoViewIfNeeded()
@@ -49,27 +50,28 @@ async function pick(page, name, item) {
   await page.getByRole("option", { name: item, exact: true }).click()
 }
 
-test("the list's row of a session of two tabs says so and draws a line per tab", async () => {
+test("the list's row of a session of two tabs says so and draws one line, as any row", async () => {
   const { page, close } = await openTab(app)
   try {
     await page.goto(app.url("#/sessions"))
     const row = page.locator(`a[href="#/sessions/${TABS}"]`)
     await row.waitFor({ timeout: WAIT_MS })
     assert.match(await row.innerText(), /2 tabs · 8 pages · /)
-    assert.equal(await row.locator('[aria-label^="Tab "]').count(), 2)
+    assert.equal(await row.locator("[data-mini-timeline]").count(), 1)
+    assert.equal(await row.locator('[aria-label^="Tab "]').count(), 0, "no line of its own for a tab")
     assert.equal(await page.locator(`a[href="#/sessions/${ONE_TAB}"]`).getByText(/tabs ·/).count(), 0, "a session of one tab")
   } finally {
     await close()
   }
 })
 
-test("its page says how many tabs, has a track per tab, the tab menu and a Tab column in its tables", async () => {
+test("its page says how many tabs, draws one timeline without the tabs, has the tab menu and a Tab column", async () => {
   const detail = sessionSample(TABS)
   const { page, close } = await open(TABS)
   try {
     assert.match(await page.locator("h1 + p").innerText(), / · 2 tabs · 8 pages · /)
-    assert.deepEqual(await page.locator("[data-tab-label]").allInnerTexts(), ["Tab 1", "Tab 2"])
-    assert.equal(await page.locator("[data-timeline-bar]").count(), 2)
+    assert.equal(await page.locator("[data-timeline-bar]").count(), 1)
+    for (const mark of ["[data-tab-label]", "[data-tab-start]", "[data-piece]"]) assert.equal(await page.locator(mark).count(), 0, mark)
     assert.equal(await page.getByRole("combobox", { name: "Tab shown in the replay" }).innerText(), "Follow the visitor")
     assert.deepEqual(await page.locator("[data-pages] [data-tab-cell]").allInnerTexts(), detail.pages.map((p) => String(p.tab)))
     assert.equal(await page.locator("[data-tab-cell]").count(), detail.pages.length + detail.actions.length + detail.server.pages.length)
@@ -85,7 +87,6 @@ test("following the visitor, the replay shows the tab acted in at each moment, e
     await clickTimelineAt(page, ms, detail.timeline.duration_ms)
     await page.waitForFunction((name) => document.querySelector("[data-stage-tab]")?.textContent === name, tab, { timeout: WAIT_MS })
     await page.waitForSelector('[data-replay="ready"]', { timeout: WAIT_MS })
-    assert.equal(await page.locator("[data-tab-label][data-shown]").innerText(), tab)
     assert.ok(Math.abs((await position(page)) - ms) < 1000, "at the same moment of the session")
   }
   try {
@@ -118,10 +119,10 @@ test("why this classification opens on the tab the verdict rests on, and the oth
   const detail = sessionSample(TABS)
   const { page, close } = await open(TABS)
   try {
-    const reasons = page.getByRole("radiogroup", { name: "Tab classified" })
-    assert.equal(await reasons.getByRole("radio", { checked: true }).innerText(), "Tab 1")
+    // the reasons' tab menu is the replay's kind of control: a dropdown, which no number of tabs makes wrap
+    assert.equal(await page.getByRole("combobox", { name: "Tab classified" }).innerText(), "Tab 1")
     assert.ok((await page.getByText(detail.tabs[0].summary).count()) > 0)
-    await reasons.getByRole("radio", { name: "Tab 2" }).click()
+    await pick(page, "Tab classified", "Tab 2")
     await page.getByText(detail.tabs[1].summary).waitFor({ timeout: WAIT_MS })
   } finally {
     await close()
@@ -134,7 +135,7 @@ test("an address that named one of its tabs opens with that tab picked, on the s
   try {
     assert.equal(await stageTab(page), "Tab 2")
     assert.equal(await page.getByRole("combobox", { name: "Tab shown in the replay" }).innerText(), "Tab 2")
-    assert.equal(await page.getByRole("radiogroup", { name: "Tab classified" }).getByRole("radio", { checked: true }).innerText(), "Tab 2")
+    assert.equal(await page.getByRole("combobox", { name: "Tab classified" }).innerText(), "Tab 2")
   } finally {
     await close()
   }
@@ -172,7 +173,7 @@ test("a session of one tab has no tab menu, no tab on the stage, no Tab column a
   try {
     for (const selector of ["[data-stage-tab]", "[data-tab-label]", "[data-tab-cell]"]) assert.equal(await page.locator(selector).count(), 0, selector)
     assert.equal(await page.getByRole("combobox", { name: "Tab shown in the replay" }).count(), 0)
-    assert.equal(await page.getByRole("radiogroup", { name: "Tab classified" }).count(), 0)
+    assert.equal(await page.getByRole("combobox", { name: "Tab classified" }).count(), 0)
     assert.ok(tabsAsked(requests, ONE_TAB).length > 0 && tabsAsked(requests, ONE_TAB).every((tab) => tab === null))
   } finally {
     await close()

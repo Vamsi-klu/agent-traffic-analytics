@@ -7,7 +7,8 @@ places uploads as they come: the same visits, each with its tabs' verdicts merge
 recorded before session_web existed gets its row and is a visit of its own. Placing again changes nothing and makes no
 second backup. It can stop after any batch and go on later to the same end; without room for the backup it changes
 nothing until there is room; tab sessions an older AgentCake records later are placed after a new backup. The
-maintenance round runs it.
+maintenance thread places them all as soon as it starts, and its rounds place what is left. Until they are placed,
+the dashboard and the session list say how many wait, of how many, and what for (progress, visit_upgrade).
 """
 import os
 import sqlite3
@@ -18,8 +19,9 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from api_client import Client  # noqa: E402
 from test_visit_join import BS, MINUTE_MS, OTHER_VISITOR, T0, JoinCase, tab  # noqa: E402
-from agentcake import config, maintenance, paths, store, visit_upgrade  # noqa: E402
+from agentcake import config, maintenance, migrate, paths, store, visit_upgrade  # noqa: E402
 from agentcake.storage_config import SETTINGS  # noqa: E402
 
 KEY = visit_upgrade.KEY
@@ -139,12 +141,83 @@ class Upgrade(JoinCase):
         self.assertEqual(self.state()[1], self.expected()[1], "the round goes on to judge the never-judged one")
 
 
+class Progress(Upgrade):
+    """What the dashboard and the session list say while the tab sessions wait (visit_upgrade.progress, which
+    /api/overview and /api/sessions give as visit_upgrade): how many wait, of how many, and what it waits for."""
+
+    def progress(self):
+        return visit_upgrade.progress(self.con)
+
+    def test_before_it_begins_every_tab_session_in_no_visit_waits(self):
+        self.assertEqual(self.progress(), {"pending_tabs": 10, "total_tabs": 10, "waiting": None, "needed_bytes": None})
+
+    def test_it_counts_down_batch_by_batch_and_says_nothing_once_done(self):
+        self.step(deadline=PAST, visit_upgrade_batch_visitors=1)
+        found = self.progress()
+        self.assertEqual((found["total_tabs"], found["waiting"], found["needed_bytes"]), (10, None, None))
+        self.assertTrue(0 < found["pending_tabs"] < 10, found)
+        self.step()
+        self.assertIsNone(self.progress())
+
+    def test_without_room_for_the_backup_it_waits_for_space_and_says_how_much_the_backup_needs(self):
+        with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=1)), \
+                mock.patch.object(migrate, "_database_bytes", return_value=1000):
+            self.step()
+        self.assertEqual(self.progress(), {"pending_tabs": 10, "total_tabs": 10, "waiting": "space",
+                                           "needed_bytes": int(1000 * SETTINGS["backup_free_space_factor"])})
+
+    def test_a_backup_that_fails_otherwise_waits_for_the_backup(self):
+        with mock.patch.object(migrate, "_backup", side_effect=migrate.BackupFailed("the backup does not match")):
+            self.step()
+        self.assertEqual(self.progress(), {"pending_tabs": 10, "total_tabs": 10, "waiting": "backup",
+                                           "needed_bytes": None})
+
+    def test_tab_sessions_an_older_agentcake_records_later_wait_again(self):
+        self.step()
+        self.con.execute("INSERT INTO sessions(id, start_ms, end_ms) VALUES(?,?,?)", (tab(9), T0, T0))
+        self.con.execute("INSERT INTO session_web(session_id, tab_id) VALUES(?,?)", (tab(9), tab(9)))
+        self.con.commit()
+        self.assertEqual(self.progress(), {"pending_tabs": 1, "total_tabs": 1, "waiting": None, "needed_bytes": None})
+
+    def test_the_dashboard_and_the_session_list_say_it_until_it_is_done(self):
+        api = Client()
+        waiting = {"pending_tabs": 10, "total_tabs": 10, "waiting": None, "needed_bytes": None}
+        for route in ("/api/overview", "/api/sessions"):
+            self.assertEqual(api.get(route, range="all").body["visit_upgrade"], waiting, route)
+        self.step()
+        for route in ("/api/overview", "/api/sessions"):
+            self.assertIsNone(api.get(route, range="all").body["visit_upgrade"], route)
+
+
+class StartsAtOnce(Upgrade):
+    def test_the_maintenance_thread_places_them_all_as_soon_as_it_starts(self):
+        """The first round would wait maintenance_tick_ms (30 seconds), and each round places them for
+        visit_upgrade_round_ms at most: until then the dashboard counted each older tab as a session of its own."""
+        self.con.close()
+        stop = maintenance.start(dict(SETTINGS, maintenance_tick_ms=3_600_000))  # no round within the test
+        self.addCleanup(stop.set)
+        state, deadline = None, time.monotonic() + 30
+        while time.monotonic() < deadline and not (state and "done_ms" in state):
+            time.sleep(0.05)
+            state = store.locked(lambda con: store.setting(con, KEY))
+        self.con = store.db()
+        self.addCleanup(self.con.close)
+        self.assertIn("done_ms", state or {})
+        self.assertEqual(self.state(), self.expected())
+
+
 class NewDatabase(JoinCase):
     def test_a_new_database_has_nothing_to_place_and_no_backup(self):
         self.con.close()
         state = visit_upgrade.step(T0)
         self.assertEqual(state, {"done_ms": T0})
         self.assertFalse(os.path.isdir(os.path.join(paths.home(), SETTINGS["backup_dir"])))
+
+    def test_its_progress_is_none(self):
+        self.assertIsNone(visit_upgrade.progress(self.con))
+        api = Client()
+        for route in ("/api/overview", "/api/sessions"):
+            self.assertIsNone(api.get(route, range="all").body["visit_upgrade"], route)
 
 
 if __name__ == "__main__":

@@ -27,7 +27,8 @@ prints as JSON, one per tab and across tabs:
     tabs                the sessions of several tab sessions, the tab sessions in them, and the most in one
 It prints no id, address, place, path or name: counts only. While it reads, CAKE_HOME is the database's folder, so
 that the replay chunks a session's active time is read from (web_time.visible_spans) are that folder's, as are the
-settings (the timezone).
+settings (the timezone). A chunk that is not there is left out: a copy of the database alone, such as the one in
+backups/, counts the same, but the active time of a session whose tabs were shown at once can differ.
 
     counts(con, now_ms, zone) -> {range: {"one_per_tab": block, "across_tabs": block}}
     main(path) -> exit code
@@ -168,7 +169,7 @@ def _one_tab(unit):
 def _block(con, units, shape):
     sessions = [shape(unit) if shape else unit for unit in units]
     for session in sessions:
-        session["time"] = web_time.session_active(con, [tab["times"] for tab in session["tabs"]])
+        session["time"] = web_time.session_active(con, [tab["times"] for tab in session["tabs"]], skip_missing=True)
         cls = session["cls"]
         session["verdict"] = CONTRACT["verdicts"].get(cls or visit_verdict.NEVER_JUDGED)
         session["turns"] = CONTRACT["agent_turns"].get(cls)

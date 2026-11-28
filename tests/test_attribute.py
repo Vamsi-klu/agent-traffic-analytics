@@ -8,7 +8,7 @@ Chrome runs are "likely Claude in Chrome" (the attribute-less div); its 22 Playw
 browser and named only where a trace names the tool; a signed request is named after its signer; the 10 User-Agents of
 threshold A7 get the right name and category; case T22's listed bots are Bots and its cloud script an Agent that looks like
 a crawler (A9). The names the interface's samples show are names a session can get, and the interface has a word only
-for the certainties naming gives.
+for the certainties naming gives. How an automated browser's tool is named: test_attribute_tools.py.
 """
 import glob, json, os, re, sys, unittest
 
@@ -28,10 +28,12 @@ from agentcake.detect import env_rules, verdict, verdict_text  # noqa: E402
 SAMPLE_FILES = [os.path.join(ROOT, "agentcake", "data", "example.json")] + sorted(
     path for path in glob.glob(os.path.join(ROOT, "web", "src", "data", "fixtures", "**", "*.json"), recursive=True)
     if os.sep + "replay" + os.sep not in path)
-COMPONENTS_PAGE = os.path.join(ROOT, "web", "src", "pages", "components.tsx")
-AGENT_TAG = re.compile(r'<AgentTag name="([^"]+)"(?: certainty="([^"]+)")?')
-NO_NAME = re.compile(r"no name|without a name|isn't named|gets no name", re.IGNORECASE)  # a reason saying none is shown
-
+# the component overview's agent tags: its samples' AGENT_LOOKS, one object a line, as the API gives an agent; a label
+# is a literal, UNNAMED, or joined(first, kinds.<form>.label)
+COMPONENT_SAMPLES = os.path.join(ROOT, "web", "src", "pages", "component-samples.ts")
+AGENT_LOOK = re.compile(r'\{ name: (null|"[^"]+"), label: (.+?), category: (null|"[^"]+"), operator: (null|"[^"]+"), '
+                        r'form: (null|"[^"]+"), certainty: (null|"[^"]+") \}')
+SAMPLE_JOINED = re.compile(r'joined\((UNNAMED|"[^"]+"), kinds\.(\w+)\.label\)')
 
 
 def ids(result):
@@ -123,57 +125,6 @@ class Priority(unittest.TestCase):
                 self.assertEqual(naming(result), (None, None, None))
 
 
-class AutomatedBrowsers(unittest.TestCase):
-    def test_tool_named_by_its_own_globals(self):
-        for rule, tool in (("env.auto.playwright-globals", "playwright"), ("env.auto.puppeteer-globals", "puppeteer"),
-                           ("env.auto.selenium-globals", "selenium")):
-            with self.subTest(tool):
-                result = verdict.decide(evidence(mode="local", hits=[hit("env.auto.webdriver"), hit(rule)],
-                                                 behavior_result=behavior("agent", AGENT_RUN)))
-                self.assertEqual((result["row"], naming(result)), ("automated", (tool, "likely", None)))
-                self.assertEqual(result["judging"], "agent_automated")
-                self.assertIn("env.automated", ids(result))  # the automated-browser sentence, named tool or not
-                self.assertIn("name.tool", ids(result))
-
-    def test_tool_named_by_its_user_agent_token(self):
-        ua = CHROME_LINUX + " Puppeteer/24.0"
-        result = verdict.decide(evidence(mode="local", uas=ua, hits=[hit("env.auto.webdriver")],
-                                         behavior_result=too_little()))
-        self.assertEqual(naming(result), ("puppeteer", "likely", None))
-
-    def test_headless_chrome_is_no_tool_name(self):
-        result = verdict.decide(evidence(mode="local", uas=HEADLESS, hits=[hit(r) for r in AUTOMATION_HITS],
-                                         behavior_result=behavior("agent", AGENT_RUN)))
-        self.assertEqual(naming(result), (None, None, "automated"))
-
-    def test_no_reason_says_there_is_no_name_when_another_method_names_the_visit(self):
-        # names that conflict, disagree or were impersonated count for nothing, but a method of another priority
-        # may still name the visit: then no reason on its page may say that the visit has no name
-        conflict = CHROME_LINUX + " Manus-User/1.0 ChatGPT-User/1.0"  # two product names at once
-        cases = {"user-agent names in conflict, a verified signature":
-                 evidence(uas=conflict, signatures={"collector": verified("chatgpt.com")},
-                          behavior_result=behavior("agent", AGENT_RUN)),
-                 "product rules that disagree, a verified signature":
-                 evidence(uas=CHROME_LINUX, hits=[hit("env.product.muse"), hit("env.product.instinct")],
-                          signatures={"collector": verified("chatgpt.com")}, behavior_result=behavior("agent", AGENT_RUN)),
-                 "an impersonated crawler's name, a product rule":
-                 evidence(uas=GOOGLEBOT, hits=[hit("env.product.muse")], behavior_result=behavior("agent", AGENT_RUN))}
-        for label, case in cases.items():
-            with self.subTest(label):
-                result = verdict.decide(case)
-                said = [verdict_text.words(r)[0] for r in result["reasons"]]
-                self.assertIsNotNone(result["name"])
-                self.assertEqual([text for text in said if NO_NAME.search(text)], [])
-
-    def test_tools_that_disagree_name_none(self):
-        result = verdict.decide(evidence(mode="local", hits=[hit("env.auto.webdriver"),
-                                                             hit("env.auto.playwright-globals"),
-                                                             hit("env.auto.puppeteer-globals")],
-                                         behavior_result=too_little()))
-        self.assertEqual(naming(result), (None, None, "automated"))
-        self.assertIn("name.disagree", ids(result))
-
-
 class GoalA7(unittest.TestCase):
     """The 10 User-Agents of threshold A7, judged on this computer (self-reported only)."""
 
@@ -253,17 +204,31 @@ def names_cake_gives():
 
 def sample_names(value):
     """(name, certainty, "agent" | "bot") of every name a sample answer shows: a session's (its verdict and agent),
-    the session list's agent filter (agent_names) and the agent counts (agents_seen, agents; null there is Unnamed)."""
+    the session list's agent filter (agent_names: labels, each the name of the row of the answer that shows it, else
+    itself) and the agent counts (agents_seen, agents; null there is Unnamed)."""
     if isinstance(value, list):
         return [found for item in value for found in sample_names(item)]
     if not isinstance(value, dict):
         return []
     found = [(value["agent"], value.get("certainty"), value["verdict"])] if (
         value.get("verdict") in ("agent", "bot") and value.get("agent")) else []
-    found += [(name, None, "agent") for name in value.get("agent_names") or []]
+    rows = value.get("results") or []
+    named = {agent["label"]: agent["name"] for row in rows
+             for agent in row.get("agents") or [{"label": row.get("agent_label"), "name": row.get("agent")}] if agent["name"]}
+    found += [(named.get(label, label), None, "agent") for label in value.get("agent_names") or []]
     found += [(row["name"], None, "agent") for key in ("agents_seen", "agents") for row in value.get(key) or []
               if isinstance(row, dict) and row.get("name")]
     return found + [inner for item in value.values() for inner in sample_names(item)]
+
+
+def sample_label(expression):
+    """The label a sample's expression in component-samples.ts writes (see SAMPLE_JOINED)."""
+    names = verdict_text.judging()["names"]
+    first = lambda part: names["unnamed"]["label"] if part == "UNNAMED" else json.loads(part)  # noqa: E731
+    joined = SAMPLE_JOINED.fullmatch(expression)
+    if joined:
+        return names["separator"].join((first(joined.group(1)), names["kinds"][joined.group(2)]["label"]))
+    return first(expression)
 
 
 class SampleNames(unittest.TestCase):
@@ -292,11 +257,23 @@ class SampleNames(unittest.TestCase):
                 self.check(os.path.relpath(path, ROOT), name, certainty, category)
 
     def test_the_component_overview_tags_names_cake_gives(self):
-        with open(COMPONENTS_PAGE, encoding="utf-8") as f:
-            tags = AGENT_TAG.findall(f.read())
-        self.assertTrue(tags)
-        for name, certainty in tags:
-            self.check("components.tsx", name, certainty or None, "agent")
+        """Its tags' names are names a session can get, with a certainty naming gives; a tag from an operator's agent
+        range names an operator whose range the lists hold; and each tag's label is the one the API builds of its parts
+        (verdict_text.agent_label), its parts the API's (agent_parts): the samples put labels together on their own."""
+        with open(COMPONENT_SAMPLES, encoding="utf-8") as f:
+            looks = AGENT_LOOK.findall(f.read())
+        self.assertGreaterEqual(len(looks), 6, "every literal sample: the named ones, Muse's form, the operator's two")
+        operators = {source["operator"] for source in datafiles.load("data/lists/sources.json")["ip_ranges"]["ranges"]
+                     if source.get("kind") == "agent"}
+        for name, label, category, operator, form, certainty in looks:
+            name, category, operator, form = (json.loads(value) for value in (name, category, operator, form))
+            if name:
+                self.check("component-samples.ts", name, json.loads(certainty), "agent")
+            elif category == "infrastructure":
+                self.assertIn(operator, operators)
+            found = {"display_name": name, "category": category, "operator": operator, "form": form}
+            self.assertEqual(sample_label(label), verdict_text.agent_label(found), label)
+            self.assertEqual((operator, form), verdict_text.agent_parts(found)[1:], label)
 
     def test_the_interface_words_only_the_certainties_naming_gives(self):
         """A name is verified or likely (verdict.json attribution): none comes from behaviour alone."""

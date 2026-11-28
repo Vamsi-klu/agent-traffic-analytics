@@ -5,6 +5,10 @@
     "evidence": null,
     "agent_turns": "agent_only",
     "agent": null,
+    "agent_label": "Unnamed · Automated browser",
+    "agent_category": "automated",
+    "agent_operator": null,
+    "agent_form": "automated",
     "certainty": null,
     "when": "Today 08:35",
     "duration_ms": 13000,
@@ -15,8 +19,8 @@
       "unsure": 0
     }
   },
-  "title": "An automated browser that gives no name",
-  "summary": "An unnamed agent acted from 0:00 to 0:13. The Environment layer supports the verdict with 99% confidence, and the Behavior layer with 91%.",
+  "title": "An unnamed automated browser",
+  "summary": "An unnamed automated browser acted from 0:00 to 0:13. The Environment layer supports the verdict with 99% confidence, and the Behavior layer with 91%.",
   "percent": 99,
   "timeline": {
     "duration_ms": 13000,

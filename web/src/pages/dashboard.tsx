@@ -8,9 +8,11 @@
 // Until the first session it shows how to connect the website, the home page's onboarding (as PostHog 1.0's dashboard
 // showed its setup over the page until the first event); while the only sessions are an earlier AgentCake's demo shop's,
 // it says the website isn't connected and links to the four steps. On a server whose latest sessions came from a CDN's
-// IP addresses (address_check), a warning says the address read is the CDN's. Data: /api/setup (is anything recorded, by the
-// website, and was there ever an Agent session), then /api/overview and /api/web (visitors, active time spent, the
-// Paths, Sources, Devices and Geography tables) filtered by date range (kept in the URL, like PostHog 1.0's filters).
+// IP addresses (address_check), a warning says the address read is the CDN's. After an upgrade from a version before
+// 0.6.2, a note above them says how far the tabs that version recorded are joined into sessions (visit_upgrade). Data:
+// /api/setup (is anything recorded, by the website, and was there ever an Agent session), then /api/overview and
+// /api/web (visitors, active time spent, the Paths, Sources, Devices and Geography tables) filtered by date range
+// (kept in the URL, like PostHog 1.0's filters).
 import { useState } from "react"
 import { Activity, FileText, Files, Network, Plug, Timer, UsersRound } from "lucide-react"
 import { Link, useSearchParams } from "react-router"
@@ -23,6 +25,7 @@ import { TopAgentsChart } from "@/components/cake/top-agents"
 import { METRICS, activeMinutes } from "@/components/cake/metric-picker"
 import { TrendsChart } from "@/components/cake/trends-chart"
 import { PathsTable, TABLE_ICONS, WebStatsTable } from "@/components/cake/web-stats"
+import { VisitUpgradeNote } from "@/components/cake/visit-upgrade"
 import { VERDICTS } from "@/components/cake/verdict"
 import { BotHelp, Taxonomy } from "@/components/cake/coverage"
 import { Loaded } from "@/components/cake/page-state"
@@ -102,6 +105,7 @@ function DashboardBody({ o, web, range, agentEver, demoOnly }: {
   const { counts, storage } = o
   return (
     <>
+      <VisitUpgradeNote upgrade={o.visit_upgrade} />
       <BudgetWarning usedPct={percent(storage.used_bytes, mbToBytes(storage.budget_mb))} warnAtPct={storage.warn_at_pct}
         freeAtPct={storage.free_to_pct} autoFree={storage.auto_free} full={storage.replays_stopped === "budget"} />
       <DiskStoppedWarning disk={storage.disk} replaysStopped={storage.replays_stopped} />

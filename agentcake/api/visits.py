@@ -16,10 +16,12 @@ is sorted as judging.en.json names it:   1 its verdict, the four layers' class a
 0.3.4's verdict column. A session cake     can't tell (Not sure, Too little data, 0.3.4's unsure, not judged yet) is
 human with evidence "thin" (the     reasons say why). An Agent session is Agent only or Human + agent (agent_turns: a
 human and an agent took turns,     cake's mixed);   2 its agent: the product's or the automation tool's name and how
-sure it is (certainty: verified or likely), or     none when no name fits (the interface says Unnamed; what kind of
-agent it is and where it runs are in     its reasons: the Agent row stays inside the verdict). A bot's agent is the
-program's name. The names are its     tabs' whose own verdict is the session's, named ones first (agents, when there are
-more than one).
+sure it is (certainty: verified or likely), or     none when no name fits; either way what the pages call it (its
+label, verdict_text.agent_label: the name, a product's form after it, or what the evidence shows: "Unnamed · Automated
+browser", "OpenAI") and, without a name, its category (attribute.py), which picks the sentence the pages give it on
+hover. That is no filter and no second level: the Agent row stays inside the verdict. A bot's agent is the program's
+name. The names are its     tabs' whose own verdict is the session's, named ones first (agents, when there are more
+than one).
 
 A session's length on the lists is its recording's (tabs.clock): from its first recorded event, where its
 replay, its timeline and every moment of its page start, to its last action, replay event or segment, whichever is
@@ -31,8 +33,8 @@ behaviour model split it into runs, place each run on its recording's clock; its
 all its tabs. A session of more than one tab has no segments but tabs: each tab's runs on the session's clock.
 
 SQLite functions registered on each connection keep these rules in Python and the filtering in SQL: cake_verdict(class,
-0.3.4 verdict), cake_turns(class, 0.3.4 verdict), cake_evidence(class, 0.3.4 verdict), cake_agent(verdict, detail) and
-cake_certainty(verdict, detail).
+0.3.4 verdict), cake_turns(class, 0.3.4 verdict), cake_evidence(class, 0.3.4 verdict), cake_agent(verdict, detail),
+cake_label(verdict, detail) and cake_certainty(verdict, detail).
 
     connect()                          a database connection with those functions
     Scope()                            the WHERE of a query over SESSIONS (`visits v`, its first tab session `s`),
@@ -42,8 +44,12 @@ cake_certainty(verdict, detail).
     page(con, scope, limit, now, zone) ([SessionSummary], [(start_ms, id)]): newest first, times in AgentCake's
                                        timezone (periods.py)
     counts(con, scope)                 SessionCounts
-    agents(con, scope)                 [(agent, sessions)] of the Agent sessions, most first; agent None: Unnamed; a
-                                       session two agents acted in counts for each
+    agents(con, scope)                 [(Called, sessions)] of the Agent sessions by what the pages call their
+                                       agents, most first; a session two agents acted in counts for each
+    called_of(verdict, detail)         Called(name, label, category, operator, form) of a session's agent or bot, None
+                                       without one; agent_fields(called) and session_agent_fields(called) as the API
+                                       gives them
+    who_of(verdict, detail)            the agent as a title says it: its name, its label's parts, or None
     tab_counts(alias)                  SQL: the tab session `alias` counts as a visit of the site
     SESSIONS, TABS                     SQL: the sessions with their first tab session `s` (a visit, or a tab session
                                        in none yet); joined to each of their tab sessions that count, `ps`, and its
@@ -62,6 +68,7 @@ from urllib.parse import urlsplit
 
 from agentcake import store
 from agentcake.api.answers import numbers
+from agentcake.detect.verdict_text import agent_label, agent_parts
 from agentcake.session_replay import STREAM
 from agentcake.units import PERCENT
 
@@ -110,6 +117,10 @@ TABS = f"JOIN sessions ps ON ps.id IN {TAB_IDS} AND {tab_counts('ps')} LEFT JOIN
 NAMING = f"a.id IN {TAB_IDS} AND {tab_counts('a')} AND cake_verdict(a.verdict_class, a.verdict) = {VERDICT}"
 NAMING_TABS = f"JOIN sessions a ON {NAMING}"
 TAB_NAME = "cake_agent(cake_verdict(a.verdict_class, a.verdict), a.verdict_detail)"
+TAB_LABEL = "cake_label(cake_verdict(a.verdict_class, a.verdict), a.verdict_detail)"
+# A session's agent or bot as the pages call it: name (None when no name fits), label, without a name its category, and
+# the label's other parts (verdict_text.agent_parts): the operator of the agent range it came from, and its form.
+Called = namedtuple("Called", "name label category operator form")
 _RECORDED = ("(SELECT {agg}(t) FROM (SELECT {agg}({chunk}) AS t FROM chunks WHERE session_id = s.id "
              "UNION ALL SELECT {agg}({chunk}) FROM open_chunks WHERE session_id = s.id "
              "UNION ALL SELECT {agg}(ts) FROM events WHERE session_id = s.id))")
@@ -141,7 +152,7 @@ def snapshot(con):
 def connect():
     con = store.db()
     for name, function in (("cake_verdict", verdict_of), ("cake_turns", turns_of), ("cake_evidence", evidence_of),
-                           ("cake_agent", agent_of), ("cake_certainty", certainty_of)):
+                           ("cake_agent", agent_of), ("cake_label", label_of), ("cake_certainty", certainty_of)):
         con.create_function(name, -1, function, deterministic=True)  # -1: SQLite passes the arguments as given
     return con
 
@@ -178,6 +189,50 @@ def agent_of(verdict, detail):
     return named["display_name"] if named else None
 
 
+def _kept(verdict, detail):
+    """What an Agent or a Bot verdict keeps ({} for one kept without it), else None: the session has no agent."""
+    return (json.loads(detail) if detail else {}) if verdict in NAMED_VERDICTS else None
+
+
+def label_of(verdict, detail):
+    """What the pages call the agent or the bot (verdict_text.agent_label); None when the session has neither."""
+    found = _kept(verdict, detail)
+    return agent_label(found) if found is not None else None
+
+
+def called_of(verdict, detail):
+    """Called(name, label, category, operator, form) of the session's agent or bot (category only without a name);
+    None without."""
+    found = _kept(verdict, detail)
+    if found is None:
+        return None
+    parts = agent_parts(found)
+    return Called(parts.name, agent_label(found), None if parts.name else found.get("category"), parts.operator,
+                  parts.form)
+
+
+def agent_fields(called):
+    """An agent as the API's agent objects give one: name, label, category, operator and form (AgentName)."""
+    return called._asdict()
+
+
+def session_agent_fields(called):
+    """A session's or a tab's agent as its own fields: agent, agent_label, agent_category, agent_operator and
+    agent_form, all None without one."""
+    return {"agent" if field == "name" else f"agent_{field}": getattr(called, field, None) for field in Called._fields}
+
+
+def who_of(verdict, detail):
+    """The agent as a title or a summary says it: its name; when no name fits but the evidence shows what it is (an
+    operator's agent range, an automated browser, a cloud browser, an extension), the parts of its label
+    (verdict_text.LabelParts: operator, form); None when it shows nothing, or the session has no agent."""
+    found = _kept(verdict, detail)
+    if found is None:
+        return None
+    parts = agent_parts(found)
+    return parts.name or (parts if parts.operator or parts.form else None)
+
+
 def certainty_of(verdict, detail):
     """How sure the name is (level 3): verified or likely; None without a name."""
     named = _named(verdict, detail)
@@ -211,12 +266,14 @@ class Scope:
             return self.where(f"{THIN} = ?", group)
         return self.where(f"{VERDICT} = ?", group)
 
-    def agent(self, name):
+    def agent(self, label):
         """The sessions with a tab that names this agent, of the session's own verdict (an agent's name in an Agent
-        session, a bot's in a Script bot one)."""
-        if not name:
+        session, a bot's in a Script bot one): by its label, as the pages call it (a product that comes in more than
+        one form, one of them), or by its name (every form of it). A label no name fits picks none."""
+        if not label:
             return self
-        return self.where(f"EXISTS (SELECT 1 FROM sessions a WHERE {NAMING} AND {TAB_NAME} = ?)", name)
+        return self.where(f"EXISTS (SELECT 1 FROM sessions a WHERE {NAMING} AND {TAB_NAME} IS NOT NULL AND "
+                          f"({TAB_LABEL} = ? OR {TAB_NAME} = ?))", label, label)
 
     def from_site(self):
         """Only the website's own sessions: not those an earlier AgentCake's demo shop recorded."""
@@ -253,8 +310,10 @@ def total(con, scope):
 
 
 def agents(con, scope):
-    return con.execute(f"SELECT {TAB_NAME}, COUNT(DISTINCT v.id) FROM {SESSIONS} {NAMING_TABS} WHERE {scope.sql()} "
-                       f"AND {IN_AGENT} GROUP BY 1 ORDER BY 2 DESC, 1", scope.args).fetchall()
+    found = con.execute(f"SELECT {TAB_LABEL}, MIN(a.verdict_detail), COUNT(DISTINCT v.id) FROM {SESSIONS} "
+                        f"{NAMING_TABS} WHERE {scope.sql()} AND {IN_AGENT} GROUP BY 1 ORDER BY 3 DESC, 1",
+                        scope.args).fetchall()
+    return [(called_of(AGENT_VERDICT, detail), sessions) for _, detail, sessions in found]
 
 
 def addresses(rows):

@@ -6,10 +6,11 @@ in [`docs/privacy-notice-template.md`](docs/privacy-notice-template.md). Neither
 
 ## What AgentCake is for
 
-For each visit to a website, AgentCake tells whether a human or an AI agent was using the page, and which agent. It
-does not try to find out who a visitor is, and it keeps nothing that names one. A site that signs its visitors in can
-have each of them counted once across browsers and devices: AgentCake then keeps a one-way hash of the site's own id
-for the visitor, never the id ("Counting a signed-in visitor once", below).
+For each visit to a website, AgentCake looks for signs that a human, an AI agent or both used the page. When it
+recognizes the agent, it also gives its name. It does not try to find out who a visitor is. What it records can still
+name one, such as a name your page shows in a replay or an e-mail address in a page's address (below). A site that signs
+its visitors in can have each of them counted once across browsers and devices: AgentCake then keeps a one-way hash of
+the site's own id for the visitor, never the id ("Counting a signed-in visitor once", below).
 
 ## What the page script records
 
@@ -68,13 +69,16 @@ them; when one does, it records the method, its first argument and the calls tha
 - **Each upload's header**: when it was made and when it arrived, the page's address at that moment, why it was sent,
   how many records of each kind it held, and what `cake.js` itself had to drop.
 - **Refused uploads**: only how many, per reason.
-- **Classifications**: AgentCake's own conclusions: which stretches of the visit a human or an agent acted in, the
-  agent's name and the evidence for it.
+- **Classifications**: AgentCake's own conclusions and the reasons for them: whether the session is Human, Agent or
+  Script bot, for a Human or Agent session a timeline of when a human or an agent acted (or when AgentCake couldn't
+  tell), and the agent's name. When it can't name the agent, it keeps what it found instead, such as a company or a
+  cloud browser.
 
 The dashboard groups sessions by the following details:
 
 - The visitor ID.
 - The identify hash, if the session has one.
+- The path of each page view, such as `/pricing` for `https://example.com/pricing?plan=pro#faq`.
 - The referring domain, campaign parameters, and ad-click parameter names.
 - The channel that these details determine, such as Organic Search.
 - The browser, operating system, and device type from the User-Agent.
@@ -321,7 +325,8 @@ for you.
   ids, can find a signed-in visitor's sessions that way, and so could anyone who got a copy of AgentCake's data folder,
   for ids that are easy to guess. Pass an internal id that is hard to guess: not an e-mail address, not a name, not a
   number that counts up. Mention it in your privacy notice ([`docs/privacy-notice-template.md`](docs/privacy-notice-template.md)).
-- **Deleting**: `agentcake delete` deletes a visit's hash with the rest of the visit (below).
+- **Deleting**: deleting a session, on its replay page or with `agentcake delete` (below), deletes the copy of the hash
+  kept with it. Sessions that remain keep their own copies.
 
 ## Where it is stored, and for how long
 
@@ -330,7 +335,7 @@ server set up as [`SERVER.md`](SERVER.md) says).
 
 | File | What it holds |
 |---|---|
-| `cake.db` (with `cake.db-wal`, `cake.db-shm`) | visits, uploads' headers, classifications, the server middleware's tokens, the index of the replay chunks |
+| `cake.db` (with `cake.db-wal`, `cake.db-shm`) | visits, uploads' headers, classifications, the server middleware's tokens, the index of the replay chunks, and, after you delete sessions, the ids of those sessions and their tab sessions until AgentCake has removed those sessions from `backups/` and the lines that name them from `cake.log` |
 | `replays/` | replays, raw input and browser signals as compressed chunks |
 | `backups/` | copies of `cake.db`: the one `agentcake migrate` makes before it changes anything, and the one AgentCake makes after an upgrade from a version before 0.6.2, before it joins older sessions' tabs into sessions |
 | `srv_secret` | the secret shared with your site's server (only after `agentcake secret init`), readable by its owner only |
@@ -347,21 +352,26 @@ When less than 10% of the disk budget (`budget_mb`) is left and `auto_free` is o
 sessions' replays, oldest first, across all kinds of session, until it is back under 90% of the budget; a replay still
 being recorded waits until its tab is quiet. When the disk itself has less than `disk_min_free_mb` free (10 GB by
 default), AgentCake deletes nothing and records new sessions without their replays until there is room.
-Classifications and timelines always stay (SERVER.md, "Disk budget").
+In both cases AgentCake keeps the sessions, with their classifications and timelines, and the recorded input and browser
+signals they were judged from. The budget removes older page replays, and when the disk is low on free space, page
+replays aren't saved (SERVER.md, "Disk budget"). Deleting a session (below) removes it, with all of these.
 
 ## Deleting
 
-One session, everywhere in the data folder:
+One session, everywhere in the data folder: choose **Delete session** on its replay page and confirm. Or use the
+command, first with `--dry-run` to see what it would delete:
 
 ```sh
-agentcake delete --session <id>          # the id the dashboard shows for the session
-agentcake delete --visitor <session id>  # the same session, by an id the visitor's browser keeps (cake_bsid, or a
-                                         # tab's cake_sid)
 agentcake delete --session <id> --dry-run   # first see what would go
+agentcake delete --session <id>             # <id>: the Session ID shown on the session's replay page
+agentcake delete --visitor <session id>     # an id the visitor's browser keeps (cake_bsid, or a tab's cake_sid)
 ```
 
-A session goes whole: the id of any of its tabs deletes every tab of it, with every part AgentCake cut from a tab
-after 30 minutes or 24 hours. Both names reach the same rows. Give either several times to delete several sessions.
+A session goes whole: the id of any of its tab sessions deletes every tab of it. The command also deletes the later
+sessions of the tab whose id you give, which AgentCake recorded when an older page script kept using that id after 30
+minutes without activity or after 24 hours. **Delete session** on a session's replay page deletes that session, every
+tab of it, and nothing more: a later session of the same tab stays. `--session` and `--visitor` take the same ids and
+delete the same sessions. Give either several times to delete several sessions.
 It works while AgentCake runs, with no need to stop it: the command asks the running AgentCake, on `127.0.0.1` only,
 to do the deleting. On a server, use the `agentcake` alias for your setup option, as described in `SERVER.md`. With Docker
 Compose, run `docker compose exec agentcake python3 -I -m agentcake delete --session <id>` in the release folder.
@@ -374,6 +384,15 @@ What goes:
   the way it does for any removed replay (a chunk file with nothing left in it is deleted, a mostly empty one rewritten);
 - its rows in the backups that `agentcake migrate` and the upgrade to 0.6.2 made in `backups/`;
 - the lines of `cake.log` that name it.
+
+If AgentCake can't finish cleaning the database, a backup or `cake.log`, for example because another program has one
+open, the page warns that some data may remain and the command names the file. A file in `backups/` that AgentCake
+can't open, or `backups/` itself when it can't read it, counts as a backup it couldn't clean. To finish, run the same
+deletion again: choose **Delete session** again before you leave the replay page, choose **Delete all data** again, or
+do what the command says and run it again. Once you have left the replay page, `agentcake delete --session <id>` with
+the Session ID it showed finishes that deletion and deletes nothing more: a later session of the same tab still stays.
+Until the database and the backups are rewritten and the backups and `cake.log` are clean, `cake.db` keeps the ids of
+what was deleted in a list of its own, which holds nothing else of it.
 
 What it cannot reach: copies outside the data folder. Delete the session from your own backups and snapshots too, or
 let them expire. The system's journal and `docker logs` keep what AgentCake printed; it prints no visit data, only,

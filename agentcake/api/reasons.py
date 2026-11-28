@@ -17,7 +17,8 @@ text, and its detail, the technical evidence the page shows under it, or None), 
                        Unknown, with a first line that says its evidence points both ways; in a session with hand-offs
                        the behavior layer is Human + agent and words the model's line as data/api.json "turns_words"
                        says
-    stored(reasons_json) -> the verdict's reasons, as it kept them
+    stored(reasons_json) -> the verdict's reasons as it kept them, less any that a reason kept beside it replaced
+                       (data/api.json "superseded")
 """
 import functools
 import json
@@ -43,7 +44,10 @@ def _env_rule_kinds():
 
 
 def stored(reasons_json):
-    return json.loads(reasons_json) if reasons_json else []
+    kept = json.loads(reasons_json) if reasons_json else []
+    ids = {reason.get("id") for reason in kept}
+    replaced = {old for old, new in _table()["superseded"].items() if new in ids}
+    return [reason for reason in kept if reason.get("id") not in replaced]
 
 
 def layers(layers_json, reasons_json, origin=None, turns=False, verdict=None):

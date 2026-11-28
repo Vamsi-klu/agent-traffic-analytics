@@ -169,7 +169,7 @@ class ProductAttribution(JudgingCase):
         self.assertEqual((verdict_class, name), ("agent", "grok-bot"))
         detail = json.loads(detail)
         self.assertEqual((detail["display_name"], detail["operator"], detail["name_method"], detail["name_certainty"]),
-                         ("Grok Bot", "Anysphere", "product-rule", "likely"))
+                         ("Grok Bot", "xAI", "product-rule", "likely"))
         candidates = set(self.con.execute("SELECT name, method FROM labels WHERE session_id=?", (SID,)))
         self.assertEqual(candidates, {("grok-bot", "ua"), ("grok-bot", "product-rule")})
         ids = {reason["id"] for reason in json.loads(reasons)}

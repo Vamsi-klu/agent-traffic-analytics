@@ -4,11 +4,12 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { FunnelReport, FunnelStep } from "@/data/types"
 import { NO_VALUE, integer, percent } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import { WORDS } from "@/lib/words"
-import { CardEmpty, InfoTip } from "./bits"
+import { CardEmpty, InfoTip, TableNote } from "./bits"
 import { VERDICTS } from "./verdict"
 
 const W = WORDS.funnel
@@ -40,15 +41,15 @@ export function PathFunnel({ steps, onRun, children }: { steps: string[]; onRun:
         <CardHeader><CardTitle icon={ListFilter}>{W.title}<InfoTip label={W.title} lines={[W.help, W.counts]} /></CardTitle></CardHeader>
         <CardContent>
           <form onSubmit={submit} className="flex flex-col gap-3">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="flex flex-col gap-3">
               {paths.map((path, index) => {
                 const id = inputId + "-" + index
                 const number = integer(index + 1)
                 return (
-                  <div key={id} className="flex min-w-0 items-end gap-2">
+                  <div key={id} className="flex max-w-lg min-w-0 items-end gap-2">
                     <div className="flex min-w-0 flex-1 flex-col gap-2">
                       <Label htmlFor={id}>{W.stepPath(number)}</Label>
-                      <Input id={id} value={path} required pattern={PATH_PATTERN}
+                      <Input id={id} value={path} required pattern={PATH_PATTERN} placeholder={W.examples[index]}
                         onChange={(event) => update(paths.map((value, i) => i === index ? event.target.value : value))} />
                     </div>
                     {paths.length > MIN_STEPS && <Button type="button" variant="ghost" size="sm"
@@ -71,9 +72,9 @@ export function PathFunnel({ steps, onRun, children }: { steps: string[]; onRun:
 
 const total = (step: FunnelStep) => step.agent + step.human
 const COHORTS = [
-  { label: WORDS.web.all, count: total },
-  { label: VERDICTS.agent.label, count: (step: FunnelStep) => step.agent },
-  { label: VERDICTS.human.label, count: (step: FunnelStep) => step.human },
+  { label: WORDS.web.all, count: total, secondary: true },
+  { label: VERDICTS.agent.label, count: (step: FunnelStep) => step.agent, secondary: false },
+  { label: VERDICTS.human.label, count: (step: FunnelStep) => step.human, secondary: false },
 ]
 
 export function FunnelResults({ report: { steps } }: { report: FunnelReport }) {
@@ -83,22 +84,21 @@ export function FunnelResults({ report: { steps } }: { report: FunnelReport }) {
     <div className="flex flex-col gap-2">
       <p role="status" className="font-semibold">{W.completion(percent(total(last), total(first)) + "%")}</p>
       <Table>
-        <TableCaption className="text-left">{W.denominator}</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead scope="col">{WORDS.path}</TableHead>
-            {COHORTS.map(({ label }) => <TableHead key={label} scope="col" className="text-right">{label} {WORDS.sessions}</TableHead>)}
+            {COHORTS.map(({ label, secondary }) => <TableHead key={label} scope="col" className={cn("text-right whitespace-normal", secondary && "max-md:hidden")}>{label} {WORDS.sessions}</TableHead>)}
           </TableRow>
         </TableHeader>
         <TableBody>
           {steps.map((step, index) => (
             <TableRow key={index}>
-              <TableHead scope="row" className="min-w-28 font-mono whitespace-normal wrap-anywhere">{step.path}</TableHead>
-              {COHORTS.map(({ label, count }) => {
+              <TableHead scope="row" className="min-w-20 font-mono whitespace-normal wrap-anywhere">{step.path}</TableHead>
+              {COHORTS.map(({ label, count, secondary }) => {
                 const reached = count(step), base = count(first)
                 const previous = index > 0 ? count(steps[index - 1]) : 0
                 return (
-                  <TableCell key={label} className="text-right tabular-nums">
+                  <TableCell key={label} className={cn("text-right tabular-nums", secondary && "max-md:hidden")}>
                     <strong>{integer(reached)}</strong>
                     {" (" + (base ? percent(reached, base) + "%" : NO_VALUE) + ")"}
                     {previous > 0 && <span className="block text-xs text-muted-foreground">{W.lost(integer(previous - reached))}</span>}
@@ -109,6 +109,7 @@ export function FunnelResults({ report: { steps } }: { report: FunnelReport }) {
           ))}
         </TableBody>
       </Table>
+      <TableNote>{W.denominator}</TableNote>
     </div>
   )
 }

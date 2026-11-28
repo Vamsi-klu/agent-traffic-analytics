@@ -24,15 +24,15 @@ import { DeleteSession } from "@/components/cake/delete-session"
 import { FunnelResults, PathFunnel } from "@/components/cake/path-funnel"
 import { OnboardingStep, OrSeparator } from "@/components/cake/onboarding"
 import { ProjectLink } from "@/components/cake/project-link"
-import { Loaded, PageError, PageLoading } from "@/components/cake/page-state"
+import { CardError, Loaded, PageError, PageLoading } from "@/components/cake/page-state"
 import { DemoShopTag, SessionRow } from "@/components/cake/session-row"
 import { Spotlight, SpotlightEmpty } from "@/components/cake/spotlight"
-import { MiniTimeline, SessionTimeline, TabTimeline, segsInTimeOrder, spansOf, timeLabel, timelineView } from "@/components/cake/timeline"
+import { MiniTimeline, SessionTimeline, spansOf, timeLabel, timelineView } from "@/components/cake/timeline"
 import { ReplayControls, ReplayStage } from "@/components/cake/replay-stage"
 import { ReasonLayer } from "@/components/cake/reasons"
 import { ServerHalfTable } from "@/components/cake/server-half"
 import { SessionPages } from "@/components/cake/session-pages"
-import { Legend, Swatch, ThinEvidenceTag, TurnsBadge, UnnamedTag, VERDICTS, VerdictBadge } from "@/components/cake/verdict"
+import { Legend, Swatch, ThinEvidenceTag, TurnsBadge, VERDICTS, VerdictBadge } from "@/components/cake/verdict"
 import { AVATAR_SHAPES, AgentAvatar, AgentTag } from "@/components/cake/avatar"
 import { BotHelp, Taxonomy } from "@/components/cake/coverage"
 import { TopAgentsChart } from "@/components/cake/top-agents"
@@ -41,10 +41,11 @@ import { TimezonePicker } from "@/components/cake/timezone-picker"
 import { PathsTable, TABLE_ICONS, WebStatsTable } from "@/components/cake/web-stats"
 import { RegisterCard } from "@/components/cake/register-card"
 import { StyleMenu } from "@/components/cake/style-menu"
+import { VisitUpgradeNote } from "@/components/cake/visit-upgrade"
 import { UNREACHABLE, api, useApi } from "@/data/api"
 import type { Overview, Registration, SessionSummary, Timezones, WebAnalytics } from "@/data/types"
 import { NO_VALUE, integer, mbToBytes } from "@/lib/format"
-import { EXAMPLE_SITE, FUNNEL_LOOK, LAYER_LOOKS, PAGE_LOOKS, SERVER_LOOKS, TAB_HANDOFFS, nothing, stillReplay, stillTabs } from "@/pages/component-samples"
+import { AGENT_LOOKS, EXAMPLE_SITE, FUNNEL_LOOK, LAYER_LOOKS, LONG_ROW, LONG_VIEW, PAGE_LOOKS, ROW_LOOKS, SERVER_LOOKS, UPGRADE_LOOKS, nothing, stillReplay, stillTabs } from "@/pages/component-samples"
 import { PRODUCT_NAME } from "@/lib/product"
 import { UNNAMED } from "@/lib/taxonomy"
 import { CLARITY, WORDS } from "@/lib/words"
@@ -61,13 +62,6 @@ function Block({ name, use, code, children }: { name: string; use: string | stri
     </section>
   )
 }
-
-/** One SessionRow per look: highlighted (Agent: Human + agent, Agent only), normal (Human, Human on thin evidence),
- *  muted (Script bot). */
-const ROW_LOOKS: ((s: SessionSummary) => boolean)[] = [
-  (s) => s.agent_turns === "human_agent", (s) => s.agent_turns === "agent_only", (s) => s.verdict === "human",
-  (s) => s.evidence === "thin", (s) => s.verdict === "bot",
-]
 
 export function ComponentsPage() {
   const data = useApi((signal) => Promise.all([api.overview({}, signal), api.registration(signal), api.sessions({}, signal), api.web({}, signal), api.timezones(signal)]), [])
@@ -104,8 +98,12 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
         <Button variant="ghost">Ghost</Button><Button variant="destructive"><Trash2 aria-hidden />Destructive</Button><Button variant="link">Link</Button>
         <p className="w-full text-sm">For setup steps, see <DocumentLink path="SERVER.md" />.</p>
       </Block>
-      <Block name="Button · size" use="Use the Large size only in hero sections and the Default size for most other buttons. Use the Small size for buttons inside cards and rows. Every icon-only button has a tooltip that names its action.">
+      <Block name="Button · size" use={[
+          "Use the Large size only in hero sections and the Default size for most other buttons. Use the Small size for buttons inside cards and rows. Every icon-only button has a tooltip that names its action.",
+          "A link in a table cell, such as a time in All actions or a path in Paths, uses the Cell size. It has small text and is 32 px tall, so it's easy to tap.",
+        ]}>
         <Button size="lg"><Play aria-hidden />Large</Button><Button>Default</Button><Button size="sm">Small</Button><Button size="xs">Extra small</Button>
+        <Button variant="link" size="cell">0:42</Button>
         {([["icon-lg", "Add"], ["icon", "Copy"], ["icon-sm", "Download"]] as const).map(([size, label]) => (
           <Hint key={size} text={label}>
             <Button variant="outline" size={size} aria-label={label}>{label === "Add" ? <Plus /> : label === "Copy" ? <Copy /> : <Download />}</Button>
@@ -120,19 +118,24 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
         <VerdictBadge verdict="agent" percent={94} /><VerdictBadge verdict="human" percent={96} /><VerdictBadge verdict="human" percent={55} /><ThinEvidenceTag />
         <VerdictBadge verdict="bot" percent={99} /><TurnsBadge turns="human_agent" percent={97} />
       </Block>
-      <Block name="TurnsBadge · AgentTag · UnnamedTag" use={[
+      <Block name="TurnsBadge · AgentTag" use={[
           "An Agent session is either Agent only or Human + agent. Both badges use the Agent colors. The Human + agent badge has a dot that is half human color and half agent color.",
-          "One tag shows the agent's name and the certainty of that name, in session rows and on the session page. The gray avatar marks agents with no name, which are labeled Unnamed.",
-        ]}>
-        <TurnsBadge turns="agent_only" /><TurnsBadge turns="human_agent" /><AgentTag name="Playwright" />
-        <AgentTag name="ChatGPT" certainty="verified" /><AgentTag name="Claude in Chrome" certainty="likely" /><UnnamedTag />
+          "One tag shows the agent and how certain its name is, in session rows and on the session page. A product that comes in more than one form, such as Muse, shows the form after its name.",
+          "When no name fits, the tag says Unnamed, followed by what the evidence shows: an automated browser, a cloud browser, or a browser extension. An agent from an IP address range that a company publishes for its agents shows the company, such as OpenAI. Unnamed alone means the evidence shows nothing more. Hover over a tag to see why.",
+        ]} code="agent_label · agent_category (/api/sessions, /api/session) · judging.en.json names">
+        <TurnsBadge turns="agent_only" /><TurnsBadge turns="human_agent" />
+        {AGENT_LOOKS.map((agent) => <AgentTag key={agent.label} agent={agent} />)}
       </Block>
-      <Block name="Badge · variant · DemoShopTag" use="Tag badges show neutral facts, such as an agent's name or “sample data”. The “Demo shop” tag marks sessions from an earlier demo shop. The other badge variants come from shadcn/ui.">
+      <Block name="Badge · variant · DemoShopTag" use={[
+          "Tag badges show neutral facts, such as an agent's name or “sample data”. The “Demo shop” tag marks sessions from an earlier demo shop. The other badge variants come from shadcn/ui.",
+          "A filter's tag in the session list uses the wrap size. A long value wraps onto more lines, with small corners in both styles.",
+        ]} code="Badge variant tag · size wrap">
         <Badge variant="tag">Claude in Chrome</Badge><Badge variant="tag">sample data</Badge><DemoShopTag /><Badge>Default</Badge><Badge variant="secondary">Secondary</Badge>
         <Badge variant="outline">Outline</Badge><Badge variant="destructive">Destructive</Badge>
+        <div className="flex w-56"><Badge variant="tag" size="wrap">{WORDS.web.visitedPath("/product/rustic-embrace-orchid-stems/reviews")}</Badge></div>
       </Block>
-      <Block name="Legend · Swatch" use="A legend appears next to every share bar, timeline, and chart with two or more series.">
-        <Legend /><Swatch kind="mixed" />
+      <Block name="Legend · Swatch" use="A legend appears next to every timeline and every chart with two or more series. On the session page, the legend also names the timeline's gray: No activity.">
+        <Legend /><Legend track /><Swatch kind="mixed" /><Swatch kind="track" />
       </Block>
 
       <Block name="Card · variant" use={[
@@ -173,18 +176,18 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
       </Block>
       <Block name="MiniTimeline · SessionTimeline" use={[
           "The timeline in each session row shows each human, agent, and unknown segment at its point in time. Screen readers announce these segments in time order.",
-          "On the session page, a bar shows each actor's share of the actions, starting with whoever acted first. When two hand-off labels are close together, they appear on two rows so they don't overlap. A playhead marks the current point in the replay.",
-        ]}>
+          "On the session page, one bar shows who acted and when across the whole visit. Gray means no activity: no one acted at that point. When no tab recorded anything for a minute or more, that part is shortened. It stays gray and shows how long it lasted. This keeps short activity visible in a long visit. A single action appears as a thin slice. When two hand-off labels are close together, they appear on two rows so they don't overlap. A playhead marks the current point in the replay.",
+        ]} code="lib/timeline-bar.ts · IDLE_MIN_MS · /api/session timeline, tabs">
         <div className="flex w-full flex-col gap-4">
           {mixed?.segments && <MiniTimeline spans={mixedSpans} label={timeLabel(mixed.segments)} />}
-          {mixed?.segments && <MiniTimeline human={35} agent={65} unsure={0} segs={segsInTimeOrder(mixed.segments, { human: 35, agent: 65, unsure: 0 })} size="lg" />}
           {mixed?.segments && (
-            <SessionTimeline {...timelineView({ duration_ms: mixed.duration_ms, segments: mixed.segments,
+            <SessionTimeline view={timelineView({ duration_ms: mixed.duration_ms, segments: mixed.segments,
               handoffs: [{ at_ms: 38_000, to: "agent" }, { at_ms: 83_000, to: "human" }] }, { playheadMs: mixed.duration_ms / 2 })} />
           )}
-          <SessionTimeline {...timelineView({ duration_ms: 215_000,
+          <SessionTimeline view={timelineView({ duration_ms: 215_000,
             segments: [{ who: "human", start_ms: 0, end_ms: 4_000 }, { who: "agent", start_ms: 39_000, end_ms: 78_000 }, { who: "human", start_ms: 78_000, end_ms: 215_000 }],
             handoffs: [{ at_ms: 39_000, to: "agent" }, { at_ms: 78_000, to: "human" }] })} />
+          <SessionTimeline view={LONG_VIEW} />
         </div>
       </Block>
       <Block name="Table" use="Numbers in a table are right-aligned, and the table appears inside a card." code="Card">
@@ -231,6 +234,12 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
         <div className="grid w-full gap-3 md:grid-cols-2"><BudgetWarning usedPct={84} warnAtPct={80} freeAtPct={90} autoFree full={false} /><BudgetWarning usedPct={100} warnAtPct={80} freeAtPct={90} autoFree={false} full /></div>
         <div className="w-full max-w-xl"><DiskStoppedWarning disk={{ total: 500_000_000_000, free: 1_500_000_000, min_free: 2_147_483_648, low: true }} replaysStopped="disk" /></div>
       </Block>
+      <Block name="VisitUpgradeNote" use={[
+          `After an upgrade from a version before 0.6.2, this note appears at the top of the dashboard and Session replay. It shows how many tabs ${PRODUCT_NAME} has joined into sessions so far, while the numbers below it change.`,
+          `If ${PRODUCT_NAME} can't back up its database first, a warning says why and what to do. The note disappears once every tab is joined.`,
+        ]} code="Alert info · Alert warn · visit_upgrade in /api/overview and /api/sessions">
+        <div className="flex w-full flex-col gap-3">{UPGRADE_LOOKS.map((upgrade) => <VisitUpgradeNote key={upgrade.waiting ?? "joining"} upgrade={upgrade} />)}</div>
+      </Block>
       <Block name="Alert · variant" use="Info alerts explain how something works. Warn alerts ask for attention, such as when disk use reaches 80%. OK alerts confirm a finished task, and Destructive alerts report a failure.">
         <div className="grid w-full gap-3 md:grid-cols-2">
           <Alert variant="info"><AlertTitle>{VERDICTS.agent.label}</AlertTitle><AlertDescription>The behavior changes twice in this session.</AlertDescription></Alert>
@@ -253,7 +262,10 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
         <Hint text="More"><Button variant="ghost" size="icon" aria-label="More"><MoreHorizontal /></Button></Hint>
         <span className="flex items-center gap-2 text-sm font-bold text-muted-foreground">Active time spent<InfoTip label="Active time spent" lines={CLARITY.activeTime} /></span>
       </Block>
-      <Block name="DeleteSession" use="The replay page asks you to confirm the session, its replay and every tab in the visit. The session title, time and ID identify the visit before you delete it."
+      <Block name="DeleteSession" use={[
+          "On the session page, Delete session sits at the end of the row with the link back to Session replay, so a long title never moves it.",
+          "The dialog asks you to confirm the session, its replay, and all of its tabs. The session title, time, and ID identify the visit before you delete it.",
+        ]}
         code="Dialog · Button destructive · Alert · POST /api/delete">
         <DeleteSession sessionTitle="An example session" session={{ id: "1234abcd", when: "Today 09:28" }}
           onDelete={async () => ({ sessions: [{ found: true }], database: { error: null, log_cleared: true }, backups: [], log_lines: 0 })} onDone={nothing} />
@@ -276,7 +288,7 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
       <Block name="OnboardingStep" use="One numbered step of the website setup, shown on the home page and the dashboard before the first visit.">
         <div className="w-full max-w-xl"><OnboardingStep n={1} title="Enter your website's address"><p className="text-sm text-muted-foreground">Describe what to do in this step.</p></OnboardingStep></div>
       </Block>
-      <Block name="ProjectLink" use="The top bar shows the website's address, which opens the site in a new tab. Until the address is set, the top bar shows Set up your website instead. Before the first session, it opens the setup steps, and after that, it opens Settings.">
+      <Block name="ProjectLink" use="The top bar shows the website's address, which opens the site in a new tab. Until the address is set, the top bar shows Set up your website instead. Before the first session, it opens the setup steps, and after that, it opens Settings. On a phone, only the globe appears, and its tip names the address.">
         <div className="flex flex-wrap items-center gap-2"><ProjectLink domain="shop.example.com" connected /><ProjectLink domain={null} connected={false} /><ProjectLink domain={null} connected /></div>
       </Block>
       <Block name="Crumb" use={[
@@ -287,9 +299,9 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
         <CrumbHead className="size-12" /><CrumbHead className="size-6" />
       </Block>
       <Separator />
-      <Block name="AgentAvatar · AgentTag · UnnamedTag" use={[
+      <Block name="AgentAvatar · AgentTag" use={[
           "Each agent always has the same dessert-shaped avatar, next to its name. Avatars use flat colors that are never the same as a classification color.",
-          "The gray avatar marks agents with no name, which are labeled Unnamed. Unnamed agents are shown with a gray scoop avatar, the same gray used for Script bot and Unknown. Avatars idle and blink, and they stay still when reduced motion is on.",
+          "The avatar follows the first part of the label. Every label that starts with Unnamed gets the gray scoop avatar, the same gray used for Script bot and Unknown. A label that starts with a product or a company, such as Muse · Cloud browser or OpenAI, gets that name's avatar. Avatars idle and blink, and they stay still when reduced motion is on.",
         ]} code="--avatar-1 … --avatar-6">
         <div className="flex w-full flex-col gap-4">
           <div className="flex flex-wrap items-end gap-4">
@@ -300,7 +312,7 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
             ))}
             <span className="flex flex-col items-center gap-1 text-xs text-muted-foreground"><AgentAvatar name={UNNAMED} className="size-14" />{UNNAMED}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">{o.agents_seen.map((a) => (a.name ? <AgentTag key={a.name} name={a.name} /> : <UnnamedTag key={UNNAMED} />))}</div>
+          <div className="flex flex-wrap items-center gap-2">{o.agents_seen.map((a) => <AgentTag key={a.label} agent={{ ...a, certainty: null }} />)}</div>
         </div>
       </Block>
       <Block name="Taxonomy · BotHelp" use="The bottom of the dashboard lists each classification with its badge and a short description. Agent only and Human + agent appear under Agent. The “?” on the Script bot sessions card explains what counts as a script bot." code="BotHelp · judging.en.json (read when the pages are built)">
@@ -310,7 +322,7 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
           "The Paths, Sources, Devices, and Geography cards all use this table. Each card shows its title at the top. Each table starts with a different breakdown: Channel, Device type, or Country.",
           "All, Agent, and Human use the session list's classification colors. Each row shows the sessions in bold, then visitors and page views, for the selected type. When All is selected, the Agent share also appears in bold.",
           "Hover over a row to split each number into Agent and Human. Rows are sorted by sessions, and the first ten appear until you select Show all. Script bots aren't counted.",
-          "Select a path or a breakdown value to open its matching sessions with the date range and session type selected. The session list shows a removable filter. On a narrow screen, the table scrolls inside its card.",
+          "Select a path or a breakdown value to open its matching sessions with the date range and session type selected. The session list shows a removable filter. Each path or value stays on one line. On a narrow screen, the table scrolls inside its card.",
           "A region or city appears with its country. Each country also has its own Not set row.",
           "Below Geography, SourceCredit links to the source of the city database.",
         ]} code="Select · SourceCredit · /api/web · /api/sessions">
@@ -319,20 +331,25 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
         <div className="w-full"><WebStatsTable title={WORDS.web.titles.geography} icon={TABLE_ICONS.geography} help={WORDS.about.geography} table={web.tables.geography} shown={web.shown} place={web.place} initial="region" /></div>
       </Block>
       <Block name="PathFunnel · FunnelResults" use={[
-        "Enter two or more page paths in the order a session should reach them. The dashboard's date range determines which sessions count.",
-        "The table shows how many sessions reached each step or dropped off before it, in all and for Agent and Human. Percentages use the sessions of that kind that reached the first step.",
-      ]} code="Card · Input · Label · Button outline · Table · /api/funnel">
+        "Enter two or more page paths in the order a session should reach them, one step on each row. The first two steps show an example path until you type one. The dashboard's date range determines which sessions count.",
+        "The table shows how many sessions reached each step or dropped off before it, in all and for Agent and Human. Percentages use the sessions of that kind that reached the first step. On a phone, the All column is hidden. If the report can't load, the card shows the error and Try again.",
+      ]} code="Card · Input · Label · Button outline · Table · TableNote · CardError · /api/funnel">
+        <div className="w-full"><PathFunnel steps={[]} onRun={nothing} /></div>
         <div className="w-full">
           <PathFunnel steps={FUNNEL_LOOK.steps.map((step) => step.path)} onRun={nothing}>
             <FunnelResults report={FUNNEL_LOOK} />
           </PathFunnel>
         </div>
       </Block>
-      <Block name="PageLoading · PageError" use="Before a page's data is ready, a loading message fades in after a moment. If the data can't load, the page shows the error and a Try again button." code="Loaded">
+      <Block name="PageLoading · PageError · CardError" use={[
+          "Before a page's data is ready, a loading message fades in after a moment. If the data can't load, the page shows the error and a Try again button.",
+          "A card that loads its own data, such as Path funnel, shows the error inside the card instead, with Try again under it.",
+        ]} code="Loaded · Loaded inCard">
         <div className="grid w-full items-center gap-4 md:grid-cols-2">
           <PageLoading what="sessions" />
           <PageError title="Unable to load sessions" message={UNREACHABLE} onRetry={() => undefined} />
         </div>
+        <div className="w-full"><CardError text={`Unable to load ${WORDS.funnel.loading}. ${UNREACHABLE}`} onRetry={nothing} /></div>
       </Block>
       <Block name="ReplayStage · ReplayControls" use="During playback, a label on the cursor shows who is acting. A message appears when there's no replay. Controls include play, time, speed, and Jump to hand-off." code="rrweb-player">
         <Card className="w-full max-w-xl gap-0 py-0">
@@ -340,19 +357,15 @@ function Overview({ overview: o, registration, sessions, web, zones }: {
           <ReplayControls replay={stillReplay(EXAMPLE_SITE, "ready")} durationMs={96400} />
         </Card>
       </Block>
-      <Block name="Sessions of several tabs: TabLines · TabTimeline · ReplayControls tab menu" use={[
-          "A session can include more than one tab of the same browser. Its row shows the number of tabs and a line for each tab.",
-          "On the session page, the timeline shows a track for each tab, and the replay shows one tab at a time. By default, the replay follows the tab where the visitor is active. To watch one tab from start to end, select it in the tab menu. The address bar names the tab that the replay shows.",
-          "Pages visited, All actions, and Server middleware add a Tab column. Why this classification shows the reasons for each tab, starting with the tab that the classification is based on.",
-        ]} code="MiniTimeline size xs · /api/sessions tabs · /api/session tabs, follow, verdict_tab · replay?tab=">
+      <Block name="Sessions of several tabs: SessionRow · ReplayControls tab menu" use={[
+          "A session can include more than one tab of the same browser. Its row shows the number of tabs. Its timeline is one line, like the session page's, shortened in the same places.",
+          "On the session page, the timeline doesn't show tabs, and the replay shows one tab at a time. By default, it follows the tab where the visitor is active. To watch one tab from start to end, select it in the tab menu. The address bar names the tab that the replay shows.",
+          "Pages visited, All actions, and Server middleware add a Tab column. Why this classification shows the reasons for each tab, picked in a tab menu like the replay's, starting with the tab that the classification is based on.",
+        ]} code="MiniTimeline view (rowView) · /api/sessions tabs · /api/session tabs, follow, verdict_tab · replay?tab=">
         {tabbed?.tabs && (
           <div className="flex w-full flex-col gap-4">
             <SessionRow s={tabbed} />
-            <TabTimeline ticks={timelineView({ duration_ms: tabbed.duration_ms, segments: [], handoffs: [] }).ticks} playhead={30}
-              tracks={tabbed.tabs.map((t, i) => {
-                const { spans, handoffs } = timelineView({ duration_ms: tabbed.duration_ms, segments: t.segments, handoffs: TAB_HANDOFFS[i] ?? [] })
-                return { label: WORDS.tab(i + 1), spans, handoffs, shown: i === 1 }
-              })} />
+            <SessionRow s={LONG_ROW} />
             <Card className="w-full max-w-xl gap-0 py-0">
               <ReplayStage replay={stillTabs("missing")} />
               <ReplayControls replay={stillTabs("ready")} durationMs={tabbed.duration_ms} />

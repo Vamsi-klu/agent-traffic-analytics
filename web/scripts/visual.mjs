@@ -1,4 +1,5 @@
-// Visual regression: screenshot the component overview + 9 pages (light, 1280 wide) in both styles (Cake <page>.png,
+// Visual regression: screenshot the component overview + 10 pages (shots.mjs ROUTES, the one table of the pages both
+// scripts take; light, 1280 wide) in both styles (Cake <page>.png,
 // Minimal <page>-minimal.png: shots.mjs STYLES) and compare pixel by pixel with visual/baseline/. Any changed pixel
 // fails; the diff images go to visual/diff/. The dashboard and the session list show cake's own answers on the fixed
 // test library at a fixed moment (shots.mjs LIBRARY_PAGES);
@@ -14,20 +15,18 @@ import { PNG } from "pngjs"
 import pixelmatch from "pixelmatch"
 import { drawFavicon, staleFavicon } from "./favicon.mjs"
 import { LIBRARY } from "./fixture-api.mjs"
-import { LIBRARY_PAGES, PAGE_ANSWERS, STYLES, launch, pickStyle, serve, shoot, withAnswers } from "./shots.mjs"
+import { LIBRARY_PAGES, PAGE_ANSWERS, ROUTES, STYLES, launch, pickStyle, serve, shoot, withAnswers } from "./shots.mjs"
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.join(here, "..", "visual")
 const update = process.argv.includes("--update")
-const PAGES = { components: "#/components", home: "#/", dashboard: "#/dashboard", sessions: "#/sessions", "sessions-agent": "#/sessions?filter=agent&turns=human_agent",
-  session: "#/sessions/7f3a-c1", "session-tabs": "#/sessions/4c2d-71", "session-freed": "#/sessions/2b9e-c4", settings: "#/settings", register: "#/" }
 
 for (const d of ["baseline", "actual", "diff"]) await mkdir(path.join(root, d), { recursive: true })
 const srv = await serve(), lib = await serve(undefined, { fixtures: LIBRARY })
 const origin = `http://127.0.0.1:${srv.address().port}/`, libOrigin = `http://127.0.0.1:${lib.address().port}/`
 const browser = await launch()
 let failed = 0
-const shots = Object.entries(PAGES).map(([name, route]) => [name, () => (LIBRARY_PAGES.includes(name) ? libOrigin : origin) + "index.html" + route])
+const shots = Object.entries(ROUTES).map(([name, route]) => [name, () => (LIBRARY_PAGES.includes(name) ? libOrigin : origin) + "index.html" + route])
 for (const style of STYLES) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "light", reducedMotion: "reduce", deviceScaleFactor: 1 })
   await pickStyle(ctx, style)

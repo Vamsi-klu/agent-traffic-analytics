@@ -18,7 +18,8 @@ import { LIBRARY, fixtureApi } from "./fixture-api.mjs"
 const here = path.dirname(fileURLToPath(import.meta.url))
 const dist = path.join(here, "..", "dist")
 export const ROUTES = { home: "#/", components: "#/components", dashboard: "#/dashboard", sessions: "#/sessions", "sessions-agent": "#/sessions?filter=agent&turns=human_agent",
-  session: "#/sessions/7f3a-c1", "session-tabs": "#/sessions/4c2d-71", "session-freed": "#/sessions/2b9e-c4", settings: "#/settings", register: "#/" }
+  session: "#/sessions/7f3a-c1", "session-tabs": "#/sessions/4c2d-71", "session-idle": "#/sessions/3c8e-50", "session-freed": "#/sessions/2b9e-c4",
+  settings: "#/settings", register: "#/" }
 /** The pages shot on real data: the fixed test library's answers. */
 export const LIBRARY_PAGES = ["dashboard", "sessions"]
 /** Pages shot with some answers swapped for other samples, { page: { url glob: sample } }: the registration card is

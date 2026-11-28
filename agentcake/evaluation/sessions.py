@@ -81,15 +81,17 @@ def cakejs(uploads, truth):
 
 def recordings(items, truth):
     """Clean human recordings: the recorder's lab collectors give every page-side layer, its server the page
-    requests and collect requests."""
-    return [row(item["h"], "recordings", truth["group"], truth, _recording_evidence(item), item.get("site"))
+    requests and collect requests. A recording whose line has a label is grouped by it."""
+    return [row(item["h"], "recordings", item.get("label") or truth["group"], truth, _recording_evidence(item),
+                item.get("site"))
             for item in items]
 
 
 def recorded(items, source=RECORDED):
-    """The recorder's labelled recordings, grouped by who operated them. Each uses the same layers as a clean
-    recording and holds its label as the calibration fold. Source distinguishes the recordings people made
-    (recorded) from the ones we ran ourselves (selfcollect)."""
+    """The recorder's agent and hand-off recordings: grouped by who operated them (the label), each answer its own
+    line's (agent, or mixed for a hand-off), and the same layers as a clean recording; held out by product (the
+    label), as the calibration's folds are. source names the data set: the recordings people made (recorded) or the
+    ones we ran ourselves (selfcollect), never mixed."""
     out = []
     for item in items:
         truth = {"class": item["truth"], "label": item["label"], "mode": item["mode"]}

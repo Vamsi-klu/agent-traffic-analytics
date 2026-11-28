@@ -133,8 +133,8 @@ export function PathsTable({ paths, shown, range }: { paths: PathRow[]; shown: n
   const link = ({ path }: PathRow, kind: Kind) => {
     const query = new URLSearchParams({ path, ...(range && { range }), ...(kind !== "all" && { filter: kind }) })
     return (
-      <Button variant="link" size="xs" asChild className="h-auto min-h-8 max-w-full justify-start whitespace-normal text-left">
-        <Link to={`/sessions?${query}`} aria-label={W.watchPath(path)}><span className="wrap-anywhere font-mono">{path}</span></Link>
+      <Button variant="link" size="cell" asChild>
+        <Link to={`/sessions?${query}`} aria-label={W.watchPath(path)}><span className="font-mono">{path}</span></Link>
       </Button>
     )
   }
@@ -191,7 +191,7 @@ export function WebStatsTable({ title, icon, help, table, shown, place, range, i
   )
   const link = (row: WebRow, kind: Kind) => {
     const text = rowLabel(dimension, row)
-    return <Button variant="link" size="xs" asChild><Link to={rowLink(dimension, row, range, kind)} aria-label={W.watch(text)}>{text}</Link></Button>
+    return <Button variant="link" size="cell" asChild><Link to={rowLink(dimension, row, range, kind)} aria-label={W.watch(text)}>{text}</Link></Button>
   }
   // a key of its own for Not set (null) and for No referrer (""), which can be rows of one table
   return <StatsTable title={title} icon={icon} help={help} column={W.dimensions[dimension]} rows={rows} rowKey={(row) => JSON.stringify(row.key)} label={link} shown={shown}
