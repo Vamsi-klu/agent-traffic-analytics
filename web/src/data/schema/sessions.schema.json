@@ -5,13 +5,14 @@
   "description": "GET /api/sessions?verdict=&turns=&evidence=&agent=&range=&path=&cursor= : one page of the session list, newest first.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["counts", "total", "agent_names", "results", "next", "page_size"],
+  "required": ["counts", "total", "agent_names", "results", "next", "page_size", "visit_upgrade"],
   "properties": {
     "counts": { "$ref": "common.schema.json#/$defs/SessionCounts" },
     "total": { "$ref": "common.schema.json#/$defs/Count" },
-    "agent_names": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Text" } },
+    "agent_names": { "description": "The agent filter's choices: each named agent's label, most sessions first (a product that comes in more than one form, each form by its own count); the agent parameter takes one, or a product's name for all its forms.", "type": "array", "items": { "$ref": "common.schema.json#/$defs/Text" } },
     "results": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/SessionSummary" } },
     "next": { "type": ["string", "null"], "minLength": 1 },
-    "page_size": { "type": "integer", "minimum": 1 }
+    "page_size": { "type": "integer", "minimum": 1 },
+    "visit_upgrade": { "$ref": "common.schema.json#/$defs/VisitUpgrade" }
   }
 }

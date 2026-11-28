@@ -41,13 +41,11 @@
     "min_input_events": 20
   },
   "recorded": {
-    "_about": "The recorder's agent and hand-off recordings (the recordings' list), by the label of who operated them, as decided on 2026-11-13 (thresholds A2 to A5 as written, no threshold value changed). reference_human_labels: human recordings reported by label for A1 and A8. a2_labels: threshold A2's Claude in Chrome, from its side panel or driven by Claude Code: the data set `recorded`, which the gate judges. Every other agent label is a data set of its own, `recorded/<label>`, printed and never judged (the local AI browsers have their own expectations). Hand-offs are `recorded_handoffs`, judged for A3 to A5 beside the splices. mode_cohorts: reference rows by label, truth and documented surface, with an expected list name when known.",
+    "_about": "The recorder's agent and hand-off recordings (the recordings' list), by the label of who operated them, as decided on 2026-11-13 (thresholds A2 to A5 as written, no threshold value changed). a2_labels: threshold A2's Claude in Chrome, from its side panel or driven by Claude Code: the data set `recorded`, which the gate judges. Every other agent label is a data set of its own, `recorded/<label>`, printed and never judged (the local AI browsers have their own expectations). Hand-offs are `recorded_handoffs`, judged for A3 to A5 beside the splices. mode_cohorts: the labels the report's cohort table counts on their own, per task (a truth line's mode, act or read) and answer, with the list name an agent should get when it has one; a clean recording's label (the clean recordings' list) counts there too, its answer human. The table only reports: every session stays in every pool.",
     "a2_labels": ["cic-panel", "cic-mcp"],
-    "reference_human_labels": ["agy-human"],
     "mode_cohorts": {
-      "agy-human": {"truth": ["human"], "modes": ["in-app"]},
-      "agy-browser": {"truth": ["agent", "mixed"], "modes": ["in-app"], "name": "antigravity-browser"},
-      "agy-cu": {"truth": ["agent", "mixed"], "modes": ["in-app", "own-chrome"]}
+      "agy": {"truth": ["agent", "mixed"], "name": "antigravity-browser"},
+      "agy-human": {"truth": ["human"]}
     }
   },
   "scoreboard": {
@@ -71,8 +69,7 @@
   "calibration": {
     "_about": "The calibration table (agentcake/evaluation/calibration.py): the behaviour map of agentcake/data/calibration.json refitted without each data set of sources and checked on it, the packaged map on all of them, and the session percent on every session with an answer; per bin of predicted chance of an agent (bins, [from, to)), how many sessions, the predicted and the actual share, both classes weighted alike; and the Brier score. prior_count: sessions of each class a fitted block is shrunk towards even with (the calibration script uses the same). Real agent products with certain answers are in, each held out by product (sessions.recorded); left_out: the labels of a source that are not, the automation we made to look human: how many of them we record is our choice, not a measurement, and in the fit they would lower every Human's percent by an amount we chose (11/13, agreed with the coordinator).",
     "sources": ["lab", "recordings", "recorded", "selfcollect", "public_humans", "posthog", "store"],
-    "left_out": {"recorded": ["agy-human", "agy-browser", "agy-cu"],
-                 "selfcollect": ["fake-patchright-ghost", "fake-pw-humanlike", "fake-camoufox", "fake-pw-builtin",
+    "left_out": {"selfcollect": ["fake-patchright-ghost", "fake-pw-humanlike", "fake-camoufox", "fake-pw-builtin",
                                  "fake-pptr-ghost-humanize", "fake-pw-humancursor", "fake-selenium-humancursor",
                                  "fake-pw-fingerprint", "fake-pptr-setua"]},
     "bins": [[0.0, 0.1], [0.1, 0.3], [0.3, 0.5], [0.5, 0.7], [0.7, 0.9], [0.9, 1.0]],
@@ -137,7 +134,7 @@
     "judging_layers": [["behavior"], ["environment"], ["name", "verify"], ["name", "verify", "environment", "behavior"]]
   },
   "reasons": {
-    "_about": "Reason ids the tables count: the automated-browser sentence (threshold A6) and the crawler-like weak signal (case T22, threshold A9).",
+    "_about": "Reason ids the tables count: the automated-browser sentence of an automated browser no name fits (threshold A6) and the crawler-like weak signal (case T22, threshold A9).",
     "automated": "env.automated",
     "crawler": "crawler.like"
   }

@@ -53,13 +53,17 @@
     "SessionSummary": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "verdict", "evidence", "agent_turns", "agent", "certainty", "when", "duration_ms", "pages", "share"],
+      "required": ["id", "verdict", "evidence", "agent_turns", "agent", "agent_label", "agent_category", "agent_operator", "agent_form", "certainty", "when", "duration_ms", "pages", "share"],
       "properties": {
         "id": { "$ref": "#/$defs/Text" },
         "verdict": { "$ref": "#/$defs/Verdict" },
         "evidence": { "enum": ["thin", null] },
         "agent_turns": { "enum": ["agent_only", "human_agent", null] },
         "agent": { "type": ["string", "null"], "minLength": 1 },
+        "agent_label": { "$ref": "#/$defs/AgentLabel" },
+        "agent_category": { "$ref": "#/$defs/AgentCategory" },
+        "agent_operator": { "$ref": "#/$defs/AgentOperator" },
+        "agent_form": { "$ref": "#/$defs/AgentForm" },
         "certainty": { "enum": ["verified", "likely", null] },
         "when": { "$ref": "#/$defs/Text" },
         "duration_ms": { "$ref": "#/$defs/Ms" },
@@ -67,15 +71,16 @@
         "share": { "$ref": "#/$defs/Share" },
         "segments": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Segment" } },
         "demo_shop": { "description": "Set only on a session an earlier AgentCake's demo shop recorded, not the website.", "const": true },
-        "tabs": { "description": "Set only on a session of more than one tab session: each tab, Tab 1 first.", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/TabTrack" } },
+        "tabs": { "description": "Set only on a session of more than one tab session: each tab session in the order it opened (a tab recorded in two parts is two, with one tab number).", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/TabTrack" } },
         "agents": { "description": "Set only when its tabs name more than one agent, named ones first.", "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/AgentName" } }
       }
     },
     "TabTrack": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["start_ms", "end_ms", "segments"],
+      "required": ["tab", "start_ms", "end_ms", "segments"],
       "properties": {
+        "tab": { "description": "Which tab: 1 for the first one opened.", "type": "integer", "minimum": 1 },
         "start_ms": { "$ref": "#/$defs/Ms" },
         "end_ms": { "$ref": "#/$defs/Ms" },
         "segments": { "type": "array", "items": { "$ref": "#/$defs/Segment" } }
@@ -84,12 +89,20 @@
     "AgentName": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "certainty"],
+      "required": ["name", "label", "category", "operator", "form", "certainty"],
       "properties": {
         "name": { "type": ["string", "null"], "minLength": 1 },
+        "label": { "$ref": "#/$defs/Text" },
+        "category": { "$ref": "#/$defs/AgentCategory" },
+        "operator": { "$ref": "#/$defs/AgentOperator" },
+        "form": { "$ref": "#/$defs/AgentForm" },
         "certainty": { "enum": ["verified", "likely", null] }
       }
     },
+    "AgentLabel": { "description": "What the pages call the session's agent or bot: its name (with its form for a product that comes in more than one: Muse · Cloud browser), or what the evidence shows of an agent no name fits (Unnamed · Automated browser, OpenAI, Unnamed); null without one.", "type": ["string", "null"], "minLength": 1 },
+    "AgentCategory": { "description": "Without a name, what kind of agent the evidence shows (attribute.py); null for a named agent or bot, or none.", "enum": ["automated", "cloud_browser", "extension", "infrastructure", "local_agent", null] },
+    "AgentOperator": { "description": "The first part of an agent's label when no name fits but the visit came from an operator's published agent range: the operator (OpenAI); else null.", "type": ["string", "null"], "minLength": 1 },
+    "AgentForm": { "description": "What an agent's label writes after its name, its operator or Unnamed (judging.en.json names.kinds: Muse · Cloud browser, OpenAI · Cloud browser, Unnamed · Automated browser); null when it writes nothing after it, or for no agent. With the operator and the name, the parts the API builds the label from (verdict_text.agent_parts), so the pages never take a label apart.", "enum": ["automated", "cloud_browser", "extension", null] },
     "SessionCounts": {
       "type": "object",
       "additionalProperties": false,
@@ -134,6 +147,18 @@
       "additionalProperties": false,
       "required": ["text", "url"],
       "properties": { "text": { "$ref": "#/$defs/Text" }, "url": { "$ref": "#/$defs/Text" } }
+    },
+    "VisitUpgrade": {
+      "description": "After an upgrade from a version before 0.6.2, AgentCake joins the tab sessions that version recorded into sessions across tabs (agentcake/visit_upgrade.py); until it has, each counts as a session of its own. pending_tabs: those not joined yet; total_tabs: those it had to join when it began (joined so far: total_tabs - pending_tabs); waiting: null while it joins them, space while the disk has too little room for the backup it makes first (needed_bytes: what the backup needs), backup while the backup failed for another reason (its log says why), both tried again every 30 seconds. null when no tab session waits.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["pending_tabs", "total_tabs", "waiting", "needed_bytes"],
+      "properties": {
+        "pending_tabs": { "$ref": "#/$defs/Count" },
+        "total_tabs": { "$ref": "#/$defs/Count" },
+        "waiting": { "enum": [null, "space", "backup"] },
+        "needed_bytes": { "type": ["integer", "null"], "minimum": 0 }
+      }
     },
     "PlaceSource": {
       "description": "Where visitors' country, region and city come from: none (AgentCake on this computer sees no visitor addresses), missing (a server whose city database is not downloaded yet) or database (DB-IP's IP to City Lite).",

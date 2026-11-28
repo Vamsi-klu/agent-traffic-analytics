@@ -6,8 +6,10 @@ Short answers, with links to the documents that give the details.
 
 Add AgentCake's page script to your pages and run AgentCake on your computer or on a server your site can reach. Each
 visit that runs the script is then classified as Human, Agent, or Script bot. You can watch replays and see the reasons
-for each classification. Names come from the User-Agent and from signed requests; traces in the browser and the way the
-pointer, keys and scrolling move cover agents that don't name themselves.
+for each classification. Names come from the User-Agent, from signed requests and from the traces some agents and tools
+leave in the page or the browser. On a server, the network address ranges that companies publish for their agents can
+also show which company's agent it is. Traces in the browser and the way the pointer, keys and scrolling move cover
+agents that don't name themselves.
 
 To set it up, paste the instructions from the [README](../README.md#install) into a coding agent. The agent installs
 AgentCake and connects your website. If AgentCake is already installed, copy the instructions for your agent from the
@@ -23,20 +25,30 @@ sessions; the 17 it missed are PostHog replays, which hold only its behavior, an
 
 ## Which agents and automation tools does it recognize?
 
+Among others:
+
 - **Agents that name themselves or sign their requests:** ChatGPT, Manus.
-- **Agents that leave traces in the pages they drive:** Claude in Chrome and Grok Bot. When Grok Bot sends the
+- **Agents that leave traces in the pages they drive:** Claude in Chrome, Grok Bot and Muse. When Grok Bot sends the
   GrokAgent User-Agent token, AgentCake uses the same name. [Grok Bot's listed identity](https://radar.cloudflare.com/bots/directory/grok-bot)
-- **Automation tools:** Playwright, Puppeteer, Selenium.
+- **Automation tools:** Playwright, Puppeteer, Selenium. Such a name says which tool ran the browser. An AI agent or a
+  script can use it.
 
 Each is named with how sure AgentCake is: Verified (a signature or a published IP range) or Likely (the name it gives,
-or its own traces). An agent AgentCake can't name is listed as Unnamed.
+or its own traces). When AgentCake can't name an agent, the label says what the evidence shows, such as Unnamed ·
+Automated browser, Unnamed · Cloud browser or Unnamed · Browser extension. A server that receives visitors' network
+addresses also checks them against the ranges that companies publish for their agents. If an unnamed agent's address is
+in a range that OpenAI publishes for its agents, for example, its label is OpenAI. When the evidence also shows an
+automated browser, a cloud browser or a browser extension, that follows the company's name, as in OpenAI · Cloud
+browser. When AgentCake finds an agent but none of these clues tells it more, the label is just Unnamed
+([what each label means](../README.md#faq)).
 
 ## How does it tell humans from AI agents?
 
 Four layers, all on your machine: the agent's name (User-Agent, signed requests), its verification (on a server:
-signatures and published IP ranges), the browser's environment (automation traces, an extension taking over
-the page) and the behavior (how the pointer, keys and scrolling move). The lists of names and IP ranges are included
-with each release. AgentCake downloads newer lists once a month, or when you run `agentcake lists update`.
+signatures and published IP ranges), the browser's environment (automation traces, an extension taking over the page)
+and the behavior (how the pointer, keys and scrolling move). On a server that receives visitors' network addresses,
+published IP ranges can also show the company behind an agent without a name. The lists of names and IP ranges are
+included with each release. AgentCake downloads newer lists once a month, or when you run `agentcake lists update`.
 
 ## How accurate is it?
 
@@ -49,25 +61,57 @@ number is counted and where it falls short.
 
 ## What is a session?
 
-One browser's visit to your site, across all of its tabs. A new session starts once no tab has had activity for 30
-minutes, or after 24 hours. AgentCake classifies each tab on its own and gives the session one classification from its
-tabs: an agent in any tab makes it an Agent session, and a human with enough actions in another tab, Human + agent. The
-session's replay follows the visitor from tab to tab, and its timeline has a track for each tab.
+One browser's visit to your site, across all of its tabs. It ends once no tab has had activity for more than 30 minutes,
+or once it's more than 24 hours old. The next activity in any tab starts a new session. Activity includes clicking,
+scrolling, typing and opening a page; typing in a password field, a field marked for card details or another field your
+site marks private doesn't count. Leaving a tab open isn't activity, but a page that reloads by itself creates some.
+Each subdomain of your site, such as shop.example.com, keeps its own sessions. AgentCake classifies each tab on its own
+and gives the session one classification. If it found an agent in any tab, it's an Agent session. It's Human + agent
+when AgentCake also found a human, in the agent's tab or in another tab. A tab with limited evidence (see the next
+answer) doesn't count as finding a human. For the full rule, see
+[the README](../README.md#faq). The
+session's replay follows the visitor from tab to tab, and its timeline shows the whole visit as one bar.
 
 ## What do Human, Agent, and Script bot mean?
 
-- **Human:** A human acting alone. The behavior model isn't used on a phone or tablet: such a visit counts as Human
-  when its screen and touch support match the device and the other layers find nothing. A session AgentCake can't tell
-  (too few actions, a phone or tablet it can't confirm, or evidence too weak or pointing both ways) also counts as
-  Human and is marked limited evidence, with the reason. For such a session whose browser reports a phone or
-  tablet that AgentCake can't confirm, the reasons say which checks failed, such as touch points or the screen size.
-- **Agent:** An AI agent or an automation tool. Agent only means it acted from start to finish; human + agent means a
-  human and an agent took turns, in one tab or in different tabs of the same browser, and the timeline marks each
-  hand-off.
-- **Script bot:** A program on the bot list that ran the page script, such as a search engine, a monitor, or a link
-  preview. Their sessions are recorded and counted but excluded from agent charts.
+- **Human:** AgentCake judged that only a human used your site. Sessions that AgentCake can't classify also count as
+  Human, with the **Limited evidence** tag. For example, on a computer, each tab had fewer than 3 actions, such as
+  clicks or bursts of typing, and nothing else pointed to an agent or a bot. Or some signs pointed to a human and others
+  to an agent, as when a visitor uses only the keyboard. To see why, open the session in **Session replay** and look
+  under **Why this classification**. A session that AgentCake hasn't classified yet also counts as Human, with the
+  Limited evidence tag, until it's classified.
+- **Agent:** AgentCake found signs of software that can use a browser by itself, such as Claude in Chrome or Playwright.
+  The signs can be the name it gives, a signature, a network address that an operator publishes for its agents, marks it
+  leaves in the browser, or pointer movements, keyboard timing and scrolling ([how AgentCake
+  checks](#how-does-it-tell-humans-from-ai-agents)). The software may have acted on your site, or AgentCake may only
+  have found it in the browser. Agent only means that AgentCake found no human taking part. Strong signs of automation
+  can outweigh actions that look human. Human + agent means that it found a human too, in the agent's tab or in another
+  tab of the same session.
+- **Script bot:** A program that ran the page script and identified itself as a bot on AgentCake's list. On a server,
+  AgentCake can confirm the name of some Script bots, such as Googlebot, from the network address they came from.
+  Examples are search engines, services that check whether your site is up and chat apps that build link previews. A
+  program that AgentCake catches posing as a known bot counts as an agent. AgentCake records Script bot sessions. The
+  dashboard's five overall cards include them: Sessions, Visitors, Page views, Active time spent and Pages per session.
+  Each of these also has its own Script bot card. The Top agents and Trends charts, the Paths, Sources, Devices and
+  Geography tables, and the Path funnel leave them out. So does Session replay when you open it from a path in the
+  Paths table. To see them there, choose **Remove filter** beside the path and select **All** or **Script bot**.
+
+In **Session replay**, the **Activity timeline** of a Human or Agent session shows when AgentCake saw a human or an
+agent acting. It marks a stretch Unknown when it couldn't tell who was acting. Where AgentCake had too little to judge,
+or skipped its behavior check on a phone or tablet, the timeline shows no Human or Agent stretch.
+
+AgentCake's behavior check judges pointer movements, keyboard timing and scrolling on a computer. When the browser
+reports a phone or tablet, AgentCake skips that check. It checks instead whether the details the browser reports, such
+as the screen size and touch support, fit a real phone or tablet. If they do, and nothing else points to an agent or a
+bot, the tab counts as Human, without the Limited evidence tag. An agent that drives a real phone without leaving traces
+can get the same result. If they don't fit, and nothing points to an agent or a bot, the tab has the Limited evidence
+tag. So does a tab whose only finding is that it opened in an AI app's built-in browser: people use that browser too, so
+the browser alone doesn't show who acted. To see why, open the session in **Session replay** and look under **Why this
+classification**. If the session has several tabs, choose the tab there.
 
 AgentCake only counts visits that run the page script, so crawlers and bots that don't run JavaScript aren't recorded.
+For how AgentCake counts visitors, page views and active time, see the
+[FAQ in the README](../README.md#faq).
 
 ## Does it block AI agents?
 
@@ -76,8 +120,8 @@ No. AgentCake records and explains; it never blocks or challenges a visitor, and
 ## How is this different from replaying my own AI agent's runs?
 
 Tools that replay your own agent show what your agent did in its browser. AgentCake works the other way round: it
-records the visitors of your website and tells you which of them were AI agents, and when a human and an agent took
-turns.
+records the visitors of your website and tells you which of them showed signs of an AI agent or browser automation, and,
+when it can tell, when a human and an agent took turns.
 
 ## How is it different from web analytics and bot protection?
 
@@ -97,10 +141,11 @@ random ID in each visitor's browser, which expires a year after their last visit
 ## Does a visitor who uses two devices count twice?
 
 Yes, unless your site tells AgentCake when they sign in. Call `window.cake.identify(user.id)` after a visitor signs in,
-with an internal ID that is hard to guess (not an e-mail address or a number that counts up), and
-`window.cake.reset()` when they sign out. Each visitor who signs in then counts once across browsers and devices, their
-visits before signing in included. The browser sends only a one-way hash of the ID with your site key, never the ID.
-Your site key is public, so the hash is a pseudonym, not anonymous data ([`PRIVACY.md`](../PRIVACY.md#counting-a-signed-in-visitor-once)).
+with an internal ID that is hard to guess (not an e-mail address or a number that counts up), and `window.cake.reset()`
+when they sign out. Each visitor who signs in then counts once across browsers and devices. The first time a browser's
+visitor ID is linked to an account, its earlier visits without an account count toward that account too. The browser
+sends only a one-way hash of the ID with your site key, never the ID. Your site key is public, so the hash is a
+pseudonym, not anonymous data ([`PRIVACY.md`](../PRIVACY.md#counting-a-signed-in-visitor-once)).
 
 ## Does it call an AI service to decide?
 

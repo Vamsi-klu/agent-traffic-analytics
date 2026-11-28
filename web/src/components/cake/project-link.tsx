@@ -10,13 +10,13 @@ import { Hint } from "./bits"
 
 export function ProjectLink({ domain, connected }: { domain: string | null; connected: boolean }) {
   if (!domain) {
-    return <Button asChild variant="ghost" size="sm"><Link to={connected ? "/settings" : "/"}><Globe aria-hidden />Set up your website</Link></Button>
+    return <Button asChild variant="ghost" size="sm"><Link to={connected ? "/settings" : "/"}><Globe aria-hidden /><span className="max-sm:sr-only">Set up your website</span></Link></Button>
   }
   return (
     <Hint text={`Open ${domain} in a new tab`}>
       <Button asChild variant="ghost" size="sm">
         <a href={siteAddress(domain)} target="_blank" rel="noreferrer">
-          <Globe aria-hidden /><span className="max-w-40 truncate">{domain}</span><ExternalLink aria-hidden />
+          <Globe aria-hidden /><span className="max-w-40 truncate max-sm:sr-only">{domain}</span><ExternalLink aria-hidden className="max-sm:hidden" />
         </a>
       </Button>
     </Hint>

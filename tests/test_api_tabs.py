@@ -6,7 +6,7 @@ and /api/web.
 Tab sessions are recorded through collect as cake.js sends them, joined into one session as the collector joins them
 (visit_rows.joined) and given the verdicts a judge leaves (judging is held still: these tests read how the API puts a
 session's tabs together, not how a tab is judged). A session is one row of the list however many tabs it has, its
-length from its first tab's first event to the latest end of any, its pages all its tabs', a line per tab; a session of
+length from its first tab's first event to the latest end of any, its pages all its tabs', a track per tab; a session of
 one tab has none of the tab fields. Its page has each tab with its own verdict, reasons, track and replay, the tab to
 follow at each moment, the tab its verdict rests on, and pages and actions marked with their tab; a tab's own address
 opens its session with that tab named; a tab's replay is read by ?tab= on the session's clock. The dashboard counts the
@@ -114,7 +114,7 @@ class TheList(TabsCase):
         for key in ("tabs", "agents"):
             self.assertNotIn(key, row)
 
-    def test_a_tab_that_went_on_after_a_pause_is_still_one_line(self):
+    def test_a_tab_that_went_on_after_a_pause_is_two_stretches_of_one_tab_as_the_page_has_them(self):
         self.tab(FIRST, T0, "/", [click(T0 + S)])
         self.tab(SECOND, T0 + 2 * S, "/shop", [click(T0 + 3 * S)])
         self.tab(THIRD, T0 + 40 * S, "/cart", [click(T0 + 41 * S)])
@@ -122,9 +122,14 @@ class TheList(TabsCase):
             self.judged(sid, "human")
         visit_rows.joined(self.con, VISIT, [(FIRST, "w1"), (SECOND, "w2"), (THIRD, "w1")])
         row = self.get("/api/sessions", "sessions")["results"][0]
-        self.assertEqual([(tab["start_ms"], tab["end_ms"]) for tab in row["tabs"]], [(0, 41 * S), (2 * S, 3 * S)])
+        # the row's stretches are the page's tabs, so the quiet time between Tab 1's two parts is the same on both
+        self.assertEqual([(tab["tab"], tab["start_ms"], tab["end_ms"]) for tab in row["tabs"]],
+                         [(1, 0, S), (2, 2 * S, 3 * S), (1, 40 * S, 41 * S)])
         detail = self.get(f"/api/session/{VISIT}", "session")
         self.assertEqual([(tab["id"], tab["tab"]) for tab in detail["tabs"]], [(FIRST, 1), (SECOND, 2), (THIRD, 1)])
+        self.assertEqual([(tab["tab"], tab["start_ms"], tab["end_ms"]) for tab in row["tabs"]],
+                         [(tab["tab"], tab["start_ms"], tab["end_ms"]) for tab in detail["tabs"]],
+                         "the row's stretches are the page's tabs: both shorten the same quiet time")
 
     def test_a_human_tab_and_an_agent_tab_make_a_human_and_agent_session_named_by_the_agent(self):
         self.two_tabs()
@@ -136,19 +141,6 @@ class TheList(TabsCase):
                          ("agent", "human_agent", "Claude in Chrome", "likely"))
         self.assertEqual(listed["agent_names"], ["Claude in Chrome"])
         self.assertEqual(self.get("/api/sessions", "sessions", agent="Claude in Chrome")["total"], 1)
-
-    def test_two_agents_in_two_tabs_are_both_named_and_each_counts_the_session(self):
-        self.two_tabs()
-        self.judged(FIRST, "agent", {"display_name": None, "category": "automated"})
-        self.judged(SECOND, "agent", CLAUDE)
-        visit_rows.joined(self.con, VISIT, [(FIRST, "w1"), (SECOND, "w2")])
-        row = self.get("/api/sessions", "sessions")["results"][0]
-        self.assertEqual(row["agents"], [{"name": "Claude in Chrome", "certainty": "likely"},
-                                         {"name": None, "certainty": None}])
-        self.assertEqual(row["agent"], "Claude in Chrome", "a named agent first")
-        seen = self.get("/api/overview", "overview")["agents_seen"]
-        self.assertEqual(sorted(seen, key=lambda agent: agent["name"] or ""),
-                         [{"name": None, "sessions": 1}, {"name": "Claude in Chrome", "sessions": 1}])
 
 
 class ThePage(TabsCase):
@@ -258,9 +250,23 @@ class ThePage(TabsCase):
         self.assertEqual(self.two_agents(CLAUDE, CODEX, human_first=True),
                          "A human, then Claude in Chrome, then Codex in-app browser")
 
-    def test_an_agent_without_a_name_is_an_unnamed_agent_never_the_other_agents_name(self):
+    def test_an_agent_without_a_name_is_told_by_what_its_evidence_shows_never_the_other_agents_name(self):
         self.assertEqual(self.two_agents(CLAUDE, {"display_name": None, "category": "automated"}),
+                         "Claude in Chrome, then an unnamed automated browser")
+
+    def test_an_agent_whose_evidence_shows_nothing_more_is_an_unnamed_agent(self):
+        self.assertEqual(self.two_agents(CLAUDE, {"display_name": None, "category": "local_agent"}),
                          "Claude in Chrome, then an unnamed agent")
+
+    def test_an_agent_from_an_operators_agent_range_is_the_operators_agent(self):
+        self.assertEqual(self.two_agents(CLAUDE, {"display_name": None, "category": "infrastructure",
+                                                  "operator": "OpenAI", "form": None}),
+                         "Claude in Chrome, then OpenAI's agent")
+
+    def test_an_operators_agent_whose_evidence_shows_more_says_that_too(self):
+        self.assertEqual(self.two_agents(CLAUDE, {"display_name": None, "category": "infrastructure",
+                                                  "operator": "OpenAI", "form": "cloud_browser"}),
+                         "Claude in Chrome, then OpenAI's cloud browser")
 
     def test_an_address_of_one_of_its_tabs_opens_the_session_with_that_tab_named(self):
         self.two_tabs()
@@ -370,7 +376,8 @@ class NotPlacedYet(TabsCase):
     def test_the_dashboard_counts_it(self):
         overview = self.get("/api/overview", "overview")
         self.assertEqual((overview["counts"]["all"], overview["page_views"]["all"]), (2, 3))
-        self.assertEqual(overview["agents_seen"], [{"name": "Claude in Chrome", "sessions": 1}])
+        self.assertEqual(overview["agents_seen"], [{"name": "Claude in Chrome", "label": "Claude in Chrome", "category": None,
+                                                    "operator": None, "form": None, "sessions": 1}])
 
 if __name__ == "__main__":
     unittest.main()

@@ -43,7 +43,8 @@
     "product-rule": "the product's page rule",
     "declared": "the visitor's own report",
     "extension-trace": "the extension's own trace",
-    "automation-trace": "code that the tool leaves in the page"
+    "automation-trace": "code that the tool leaves in the page",
+    "tool-default": "the size the tool gives a page by default"
   },
   "reasons": {
     "exclude.prefetch": {"layer": "exclusion", "grade": "source", "tone": "none",
@@ -75,9 +76,9 @@
     "name.outranked": {"layer": "name", "grade": "inferred", "tone": "none",
       "text": "This visit is shown as {name} because the method that found this name has the highest priority.", "detail": "The name {other} came from {other_method}, but names from {method} take priority."},
     "name.from-trace": {"layer": "environment", "grade": "measured", "tone": "agent",
-      "text": "This visit is likely from {name}.", "detail": "This trace belongs to {name}. A product's traces can change when the product updates."},
+      "text": "This visit is likely from {name}.", "detail": "AgentCake has seen this trace from {name}. A product's traces can change when the product updates."},
     "name.tool": {"layer": "environment", "grade": "source", "tone": "agent",
-      "text": "The automation tool is {name}.", "detail": "This name was found through {method}."},
+      "text": "The automation tool is {name}. This can be an AI tool working for a human or a script.", "detail": "This name was found through {method}."},
 
     "verify.signature": {"layer": "verify", "grade": "source", "tone": "agent",
       "text": "{signature}", "detail": "{signature_detail}"},
@@ -138,7 +139,7 @@
     "behavior.overruled": {"layer": "behavior", "grade": "inferred", "tone": "none",
       "text": "The behavior model classified this session as human. For this session, the classification is based on the signs of automation instead of the behavior model."},
     "behavior.humanlike-cloud-agent": {"layer": "behavior", "grade": "inferred", "tone": "none",
-      "text": "Some actions look like a human's, but {name} runs its own cloud browser, so they count as the agent's.", "detail": "A human can act there only by taking over from the agent, and the timeline doesn't show both the agent acting and a hand-off."},
+      "text": "Some actions look like a human's. {name} runs its own cloud browser, so these actions count as {name}'s.", "detail": "A human can act there only by taking over from {name}. The timeline doesn't show both {name} acting and a hand-off."},
     "behavior.assistive": {"layer": "behavior", "grade": "inferred", "tone": "none",
       "text": "Assistive tools often navigate with the keyboard only, so this navigation isn't treated as agent behavior.", "detail": "The visitor uses only the keyboard to navigate and doesn't use a pointer."},
     "behavior.local-agent": {"layer": "behavior", "grade": "inferred", "tone": "agent",

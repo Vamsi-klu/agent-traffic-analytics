@@ -48,8 +48,9 @@ from agentcake.storage_config import now_ms as clock_ms
 from agentcake.units import MS_PER_S, PERCENT
 
 OLD_VERDICTS = {"not_sure": "unsure", "too_little_data": "unsure"}  # 0.3.4's verdict column knew human/agent/unsure
-DETAIL = ("judging", "display_name", "operator", "kind", "name_certainty", "name_method", "category", "verification",
-          "impersonating", "percent", "handoffs")  # handoffs: the session page marks and tells them (api/session.py)
+# what a verdict keeps beside its class; handoffs: the session page marks and tells them (api/session.py)
+DETAIL = ("judging", "display_name", "operator", "kind", "name_certainty", "name_method", "category", "form",
+          "verification", "impersonating", "percent", "handoffs")
 MODEL_CODE = ("detect", "judging.py", "evidence.py", "web_device.py", "address_check.py")  # in the package folder
 MODEL_DATA = "data"  # the data files shipped with it: all of them (the judge reads most, and words some columns)
 OLDER_JUDGE = ("SELECT id FROM sessions WHERE judged_ms > 0 AND model_version IS NOT ? AND replay_freed_ms IS NULL "
@@ -208,13 +209,11 @@ def rejudge(con, session_id, now_ms=None, c=None):
 
 
 def _source(result):
-    """cake 0.3.4's source column: the name, else Unnamed for an agent, else the verdict, as the interface words them
-    (where an agent runs and what kind it is are reasons, never its name)."""
+    """cake 0.3.4's source column: what the pages call a named or an Agent session's agent (verdict_text.agent_label:
+    the name, or what the evidence shows of one no name fits), else the verdict, as the interface words them."""
     words = verdict_text.judging()
-    if result["display_name"]:
-        return result["display_name"]
-    if result["row"]:
-        return words["names"]["unnamed"]["label"]
+    if result["display_name"] or result["row"]:
+        return verdict_text.agent_label(result)
     verdict = load_numbers()["verdicts"].get(result["class"])  # none for a prefetch, which is no visit
     return words["verdicts"][verdict]["label"] if verdict else words["layers"]["exclusion"]
 

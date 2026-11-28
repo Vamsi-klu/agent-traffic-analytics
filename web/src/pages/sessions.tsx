@@ -5,6 +5,8 @@
 // agent's name (the dashboard links to each name). A row of the dashboard's Sources, Devices or Geography tables opens
 // the list of its sessions (dimension and key in the URL, as PostHog's "View recordings"): a tag in the filter bar says
 // which. A Paths row adds the exact visited pathname to the list's URL. Its own filter tag clears just that path.
+// After an upgrade from a version before 0.6.2, a note above the filters says how far the tabs that version recorded
+// are joined into sessions (visit_upgrade, as on the dashboard).
 import { useState } from "react"
 import { useLocation, useSearchParams } from "react-router"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -14,11 +16,12 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Hint, PageHeader } from "@/components/cake/bits"
+import { Hint, PageHeader, TableNote } from "@/components/cake/bits"
 import { Crumb } from "@/components/cake/crumb"
 import { Loaded } from "@/components/cake/page-state"
 import { SessionRow } from "@/components/cake/session-row"
 import { Legend } from "@/components/cake/verdict"
+import { VisitUpgradeNote } from "@/components/cake/visit-upgrade"
 import { api, asApiError, useApi } from "@/data/api"
 import type { AgentTurns, DateRange, Evidence, SessionSummary, SessionsPage as Page, SessionsQuery, Verdict, WebDimension } from "@/data/types"
 import { ALL, ANY_AGENT, VERDICT_FILTERS, choiceQuery, pick, readEvidence, readRange, readTurns } from "@/lib/filters"
@@ -112,6 +115,7 @@ function SessionList({ query, page, filters, set, clear, row, clearRow }: {
   }
   return (
     <>
+      <VisitUpgradeNote upgrade={page.visit_upgrade} />
       <Card variant="flat" size="sm">
         <CardContent className="flex flex-wrap items-center gap-2">
           <ToggleGroup type="single" value={filters.filter} onValueChange={(v) => v && set("filter")(v)} aria-label="Session type" className="flex-wrap">
@@ -122,17 +126,18 @@ function SessionList({ query, page, filters, set, clear, row, clearRow }: {
             <SelectContent><SelectItem value={ANY_AGENT}>All agents</SelectItem>{page.agent_names.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}</SelectContent></Select>
           <RangeFilter range={filters.range} onRange={set("range")} />
           {row && (
-            <span className="inline-flex items-center gap-1">
-              <Badge variant="tag">{`${WORDS.web.dimensions[row.dimension]}: ${row.label}`}</Badge>
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+              <Badge variant="tag" size="wrap">{`${WORDS.web.dimensions[row.dimension]}: ${row.label}`}</Badge>
               <Button variant="link" size="sm" onClick={clearRow}>{WORDS.web.removeFilter}</Button>
             </span>
           )}
           {filters.path && (
             <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-              <Badge variant="tag" className="h-auto min-h-6 min-w-0 shrink whitespace-normal wrap-anywhere">{WORDS.web.visitedPath(filters.path)}</Badge>
+              <Badge variant="tag" size="wrap">{WORDS.web.visitedPath(filters.path)}</Badge>
               <Button variant="link" size="sm" aria-label={WORDS.web.removePathFilter} onClick={() => set("path")(null)}>{WORDS.web.removeFilter}</Button>
             </span>
           )}
+          {filters.path && <div className="basis-full"><TableNote>{WORDS.web.pathBotsNote}</TableNote></div>}
           {filters.filter === "agent" && (
             <ToggleGroup type="single" variant="outline" size="sm" value={filters.turns} onValueChange={(v) => v && set("turns")(v)} aria-label="Human involvement" className="basis-full flex-wrap">
               <ToggleGroupItem value={ALL}>{WORDS.eitherTurns} <span className="font-mono text-xs">{integer(page.counts.agent)}</span></ToggleGroupItem>

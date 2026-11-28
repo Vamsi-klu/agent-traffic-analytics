@@ -10,14 +10,19 @@ import copy, itertools, json, os, re, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from agentcake.detect import env_rules  # noqa: E402
+from agentcake.detect import env_rules, lists  # noqa: E402
 from agentcake.detect.env_rules import EnvRulesError, evaluate, load_rules, parse_rules  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from verdict_cases import botscent_reasons, hit_fields  # noqa: E402
 
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "env_rules")
 DELETE = "$delete"  # in a case: remove this key, i.e. the input was not recorded
-DEFAULT_OFF = {"env.auto.main-world-eval-stack", "env.ext.extension-probe"}  # the brief: these two are off by default
+# the brief: the DOM-lookup watch's rules (any automation frame, and the frames that are Puppeteer's or Playwright's
+# own) and the extension probe are off by default
+DEFAULT_OFF = {"env.auto.main-world-eval-stack", "env.auto.puppeteer-eval-stack", "env.auto.playwright-eval-stack",
+               "env.ext.extension-probe"}
+DOM_WATCH = {"env.auto.main-world-eval-stack": None, "env.auto.puppeteer-eval-stack": "puppeteer",
+             "env.auto.playwright-eval-stack": "playwright"}
 LAB_TRUTHS = {"pw-direct-headless", "pw-humanlike-headless", "pw-direct-headed", "pw-humanlike-headed",
               "claude-chrome", "claude-chrome-bg"}  # the 26 answered sessions of the 2026-11-11 lab
 
@@ -60,6 +65,15 @@ class TableTest(unittest.TestCase):
 
     def test_hooking_the_site_and_probing_extensions_are_off_by_default(self):
         self.assertEqual({rule.id for rule in self.table.rules if not rule.enabled}, DEFAULT_OFF)
+
+    def test_a_weak_rule_names_only_an_automation_tool(self):
+        # a weak trace changes no conclusion: it may only name the tool of a browser that other traces show is automated
+        named = [rule for rule in self.table.rules if rule.strength == "weak" and rule.names]
+        self.assertTrue(named)
+        for rule in named:
+            with self.subTest(rule=rule.id):
+                self.assertEqual((rule.kind, rule.suggests), ("automation", None))
+                self.assertEqual(lists.current().name(rule.names)["kind"], "automated-browser")  # an automation tool
 
     def test_every_botscent_page_reason_is_covered_by_a_rule(self):
         covered = {reason for rule in self.table.rules for reason in rule.botscent}
@@ -155,6 +169,22 @@ class EvaluateTest(unittest.TestCase):
                             {"env.auto.webdriver": False})
         self.assertNotIn("env.auto.webdriver", [hit.rule for hit in silenced.hits])
         self.assertIn("env.auto.webdriver", silenced.off)
+
+    def test_a_tool_s_own_frame_names_it_beside_the_watch_s_rule(self):
+        # the watch's rule (any automation frame, unnamed) decides the class as before; a frame that is Puppeteer's or
+        # Playwright's own adds the name
+        frames = {"env.auto.puppeteer-eval-stack": {"pptr": True, "pptrFrame": True, "utilityScriptFrame": False},
+                  "env.auto.playwright-eval-stack": {"utilityScript": True, "pptrFrame": False,
+                                                     "utilityScriptFrame": True}}
+        for rule_id, tool in DOM_WATCH.items():
+            self.assertEqual((self.table.rule(rule_id).names, self.table.rule(rule_id).strength,
+                              self.table.rule(rule_id).setting), (tool, "hard", "hook_dom"))
+        for rule_id, hit in frames.items():
+            with self.subTest(rule_id):
+                page = merge(self.page, {"auto": {"hookHits": [dict(hit, fn="querySelector")]}})
+                held = evaluate({"pages": [page], "script_settings": {"hook_dom": True}}, self.table)
+                self.assertEqual(sorted(h.rule for h in held.hits if h.rule in DOM_WATCH),
+                                 sorted(["env.auto.main-world-eval-stack", rule_id]))
 
     def test_the_dom_watch_rule_runs_on_visits_recorded_with_hook_dom_on(self):
         rule = "env.auto.main-world-eval-stack"

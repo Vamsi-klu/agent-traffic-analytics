@@ -8,18 +8,27 @@ visitor id is a visit of its own. A visit's verdict is merged from the verdicts 
 migrate` does (migrate.backup: backups/cake-<UTC time>Z.db); without one (no room for it, or a copy that failed its
 check, which is removed) it changes nothing, says why in cake.log once, and tries again in the next round; a round that
 fails otherwise holds back nothing else of maintenance.py's. Then it places the visitors whose tab sessions ended last
-first, visit_upgrade_batch_visitors at a time, each batch one transaction, for visit_upgrade_round_ms per round at most,
-so that collect goes on in between (the tab session an upload brings is placed at once, beside its visitor's tab
-sessions that are in a visit already: visit_join.place).
+first, visit_upgrade_batch_visitors at a time, each batch one transaction, so that collect goes on in between (the tab
+session an upload brings is placed at once, beside its visitor's tab sessions that are in a visit already:
+visit_join.place): all of them as soon as AgentCake starts (maintenance.start), and in later rounds, for
+visit_upgrade_round_ms per round at most, whatever is left (after a failed backup, or what an older AgentCake added).
 
 It can stop anywhere and go on in a later round, or after a restart: what is left to do is the tab sessions in no
 visit, and joining a visitor's tab sessions again gives the visits it gave. When an older AgentCake ran on the database
 again after this one (its tab sessions are in no visit), they are placed the same way, after a new backup. The settings
-table keeps where it is (key "visit_upgrade"): the backup, when it began and ended, how many tab sessions and visits
-there were when it ended, or why there is no backup yet.
+table keeps where it is (key "visit_upgrade"): the backup, when it began, how many tab sessions it had to place then
+(total_tabs), when it ended, how many tab sessions and visits there were then, or why there is no backup yet (error,
+and waiting: space, with needed_bytes, when the disk has no room for it, else backup).
+
+Until it ends, the dashboard and the session list count each tab session in no visit as a session of its own
+(api/visits.py SESSION_ROWS), and say so with progress() (/api/overview and /api/sessions, visit_upgrade).
 
     step(now_ms, cfg=None, deadline=None) -> state   one round's part: at least one batch, then more until deadline (a
                                                      time.monotonic() value; None: to the end)
+    progress(con) -> None or {pending_tabs, total_tabs, waiting, needed_bytes}   the tab sessions still in no visit
+                     (each counts as a session of its own until placed), of total_tabs, what it waits for (None while
+                     it places them, "space" or "backup"), and the bytes the backup needs with "space"; None when
+                     none is left
 """
 import time
 
@@ -29,8 +38,11 @@ from agentcake.storage_config import SETTINGS
 
 KEY = "visit_upgrade"
 IN_NO_VISIT = "SELECT 1 FROM session_web WHERE visit_id IS NULL LIMIT 1"
+COUNT_IN_NO_VISIT = "SELECT COUNT(*) FROM session_web WHERE visit_id IS NULL"  # its index: session_web_visit
 WITHOUT_ROW = ("SELECT 1 FROM sessions s WHERE NOT EXISTS (SELECT 1 FROM session_web w WHERE w.session_id = s.id) "
                "LIMIT 1")
+COUNT_WITHOUT_ROW = ("SELECT COUNT(*) FROM sessions s WHERE NOT EXISTS (SELECT 1 FROM session_web w WHERE "
+                     "w.session_id = s.id)")
 # A tab session recorded before session_web existed gets its row (as web_props.fill gives one), to hold its visit.
 GIVE_ROWS = ("INSERT OR IGNORE INTO session_web(session_id, tab_id) SELECT s.id, s.id FROM sessions s WHERE NOT EXISTS "
              "(SELECT 1 FROM session_web w WHERE w.session_id = s.id)")
@@ -69,6 +81,8 @@ def _begin(con, now_ms):
             return state or _record(con, {"done_ms": now_ms}, now_ms)
         state = {}
     if "backup" in state:
+        if "total_tabs" not in state:  # begun by 0.6.2, which did not keep it: what is left now
+            state = _record(con, dict(state, total_tabs=con.execute(COUNT_IN_NO_VISIT).fetchone()[0]), now_ms)
         return state
     try:
         made, _ = migrate.backup(paths.db_file(), now_ms, SETTINGS)
@@ -76,9 +90,32 @@ def _begin(con, now_ms):
         if not _TOLD:
             _TOLD.append(error)
             print(f"sessions recorded before 0.6.2 wait to be joined across tabs: {error}", flush=True)
-        return _record(con, {"error": str(error), "tried_ms": now_ms}, now_ms)
+        room = isinstance(error, migrate.NoRoom)
+        return _record(con, {"error": str(error), "tried_ms": now_ms, "waiting": "space" if room else "backup",
+                             "needed_bytes": error.needed if room else None}, now_ms)
     con.execute(GIVE_ROWS)
-    return _record(con, {"backup": made, "began_ms": now_ms}, now_ms)
+    total = con.execute(COUNT_IN_NO_VISIT).fetchone()[0]
+    return _record(con, {"backup": made, "began_ms": now_ms, "total_tabs": total}, now_ms)
+
+
+def progress(con):
+    """How far the upgrade is, for the dashboard and the session list (see the module docstring): None when no tab
+    session is in no visit. Once it has ended, one indexed look; before it began, the tab sessions without a
+    session_web row are counted too (it gives them one when it begins)."""
+    state = store.setting(con, KEY) or {}
+    if "done_ms" in state:
+        if not con.execute(IN_NO_VISIT).fetchone():
+            return None
+        state = {}  # tab sessions an older AgentCake recorded since: the next round begins again, with a backup
+    begun = "backup" in state
+    pending = con.execute(COUNT_IN_NO_VISIT).fetchone()[0]
+    if not begun:
+        pending += con.execute(COUNT_WITHOUT_ROW).fetchone()[0]
+    if not pending:
+        return None
+    waiting = None if begun or "error" not in state else state.get("waiting", "backup")
+    return {"pending_tabs": pending, "total_tabs": max(state.get("total_tabs", 0), pending) if begun else pending,
+            "waiting": waiting, "needed_bytes": state.get("needed_bytes") if waiting == "space" else None}
 
 
 def _to_place(con, first):

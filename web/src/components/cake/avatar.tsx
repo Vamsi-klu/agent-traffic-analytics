@@ -5,8 +5,8 @@
 // the scoop, in the grey Bot and Unknown use (--unsure).
 import { useId } from "react"
 import { Badge } from "@/components/ui/badge"
-import type { Certainty } from "@/data/types"
-import { TAXONOMY, UNNAMED } from "@/lib/taxonomy"
+import type { AgentName } from "@/data/types"
+import { TAXONOMY, UNNAMED, agentAbout, avatarName } from "@/lib/taxonomy"
 import { cn } from "@/lib/utils"
 import { Hint } from "./bits"
 
@@ -76,18 +76,21 @@ export function AgentAvatar({ name = "", look, className, box }: { name?: string
   )
 }
 
-/** An agent's name as a tag (the session page's header): avatar + name and, when known, how sure the name is after it
- *  ("Claude in Chrome · likely", its sentence on hover), so the word reads as the name's and never as the verdict's;
- *  inside the name it qualifies, the word is lower case (a row's own tag beside the name keeps "Likely"). */
-export function AgentTag({ name, certainty }: { name: string; certainty?: Certainty | null }) {
-  const sure = certainty ? TAXONOMY.names[certainty] : null
+/** An agent as a tag (a row, the session page's header): the avatar of its label's first part (avatarName: its name or
+ *  operator, the parts the API gives; Unnamed's is the one grey avatar) + its label and, when known, how sure the name is after it ("Claude in Chrome · likely"),
+ *  so the word reads as the name's and never as the verdict's; inside the name it qualifies, the word is lower case (a
+ *  row's own tag beside the name keeps "Likely"). On hover and on focus it says how sure the name is, or, for an agent
+ *  no name fits, what its evidence shows (agentAbout). */
+export function AgentTag({ agent, className }: { agent: Pick<AgentName, "name" | "label" | "operator" | "form" | "certainty">; className?: string }) {
+  const sure = agent.name && agent.certainty ? TAXONOMY.names[agent.certainty] : null
+  const about = agentAbout(agent)
   const tag = (
-    <Badge variant="tag">
-      <span className="inline-flex"><AgentAvatar name={name} className="size-4" /></span>{name}
+    <Badge variant="tag" className={className}>
+      <span className="inline-flex"><AgentAvatar name={avatarName(agent)} className="size-4" /></span>{agent.label}
       {sure && <><span aria-hidden>·</span>{sure.label.toLowerCase()}</>}
     </Badge>
   )
-  return sure ? <Hint text={sure.about} focusable>{tag}</Hint> : tag
+  return about.length ? <Hint text={about} focusable>{tag}</Hint> : tag
 }
 
 /** What the avatar takes at the end of an agent chart's axis: the avatar and a gap on each side of it. */
@@ -100,15 +103,18 @@ const TICK_GAP = 8
  *  its axis never has to skip a name. */
 export const AGENT_ROW_PX = TICK_LINES_HEIGHT + TICK_GAP
 
-/** Y-axis tick for agent charts: avatar + name. The name stays the label: it wraps to two lines in the axis's width
- *  (recharts passes it) and ends with "…" past that, the whole name on hover, since real names, like an agent
- *  category's, can be long (the whole name is in the page, so screen readers read it all; the Agent block above lists
- *  every name in full, so the chart's names take no focus of their own). */
-export function AgentTick({ x = 0, y = 0, width = 0, payload }: { x?: number; y?: number; width?: number; payload?: { value: string } }) {
-  const name = payload?.value ?? "", room = Math.max(0, width - TICK_AVATAR)
+/** Y-axis tick for agent charts: avatar + label (avatars: each label's avatar, avatarName of its row's agent, since a
+ *  tick is given only its label). The label stays whole: it wraps
+ *  to two lines in the room left of the tick (x: recharts places the tick a few px inside the axis's right edge, and
+ *  the axis starts at the chart's left edge, so the room ends there and no letter falls outside the chart) and ends
+ *  with "…" past that, the whole label on hover, since labels, like an unnamed agent's, can be long (the whole label is
+ *  in the page, so screen readers read it all; the Agent block above lists every label in full, so the chart's labels
+ *  take no focus of their own). */
+export function AgentTick({ x = 0, y = 0, payload, avatars }: { x?: number; y?: number; payload?: { value: string }; avatars?: Record<string, string> }) {
+  const name = payload?.value ?? "", room = Math.max(0, x - TICK_AVATAR)
   return (
     <g transform={`translate(${x},${y})`}>
-      <AgentAvatar name={name} box={{ x: -22, y: -10, size: 20 }} />
+      <AgentAvatar name={avatars?.[name] ?? UNNAMED} box={{ x: -22, y: -10, size: 20 }} />
       <foreignObject x={-TICK_AVATAR - room} y={-TICK_LINES_HEIGHT / 2} width={room} height={TICK_LINES_HEIGHT}>
         <Hint text={name}>
           <div className="flex h-full items-center justify-end text-right text-xs leading-4 text-muted-foreground"><span className="line-clamp-2">{name}</span></div>

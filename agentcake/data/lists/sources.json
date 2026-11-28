@@ -94,11 +94,11 @@
       {
         "id": "grok-bot",
         "name": "Grok Bot",
-        "operator": "Anysphere",
+        "operator": "xAI",
         "kind": "cloud-agent",
         "evidence": "unverified",
         "patterns": [{"match": "versioned", "text": "GrokAgent"}],
-        "note": "xAI's Grok Bot uses Cursor-hosted computers operated by Anysphere (https://docs.x.ai/grok-bot/security). Cloudflare Radar lists GrokAgent under Grok Bot, and RuntimeWire observed the versioned token in the cloud browser in August 2026. The User-Agent is self-reported and may be absent."
+        "note": "xAI's Grok Bot. Its apps send each request to Cursor's servers and it works on Cursor-hosted computers (https://docs.x.ai/grok-bot/security), which is why its key directory is on cursorusercontent.com and botscent names Anysphere. Cloudflare Radar lists GrokAgent under Grok Bot with xAI as the operator, and RuntimeWire observed the versioned token in the cloud browser in August 2026. The User-Agent is self-reported and may be absent."
       }
     ],
     "aliases": {

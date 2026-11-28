@@ -8,17 +8,9 @@
 // on the surer Agent tab, the hand-off from one tab to the other, the replay following the tab acted in. Tab 2's reasons
 // keep the moments of its own recording.
 // Usage: node scripts/tab-sample.mjs      (again whenever the two recorded samples change)
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
 import { MOVED } from "./replay-walks.mjs"
+import { read, share, write } from "./sample-files.mjs"
 
-const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "data", "fixtures")
-const read = (name) => JSON.parse(readFileSync(path.join(fixtures, `${name}.json`), "utf8"))
-const write = (name, value) => {
-  mkdirSync(path.dirname(path.join(fixtures, `${name}.json`)), { recursive: true })
-  writeFileSync(path.join(fixtures, `${name}.json`), `${JSON.stringify(value, null, 2)}\n`)
-}
 
 const [{ id: SECOND, from: SECOND_FROM, session: SESSION }] = MOVED // the second tab, its walk, and the sample session
 const OPENS_AT_MS = 20_000 // when the second tab opens, on the session's clock
@@ -37,24 +29,14 @@ const secondChunks = second.replay.chunks.map((c) => ({ start_ms: move(c.start_m
 // The agent's first run in the second tab follows the human's in the first: a hand-off from one tab to the other.
 const crossing = { at_ms: secondSegments.find((s) => s.who === "agent").start_ms, to: "agent" }
 
-/** Each actor's share of the actions both tabs list (their page opens left out), whole percents adding up to 100. */
-function share(actions) {
-  const taken = actions.filter((a) => !a.what.startsWith("Open "))
-  const counts = ["human", "agent", "unsure"].map((who) => taken.filter((a) => a.who === who).length)
-  const exact = counts.map((n) => (n * 100) / taken.length), whole = exact.map(Math.floor)
-  const order = exact.map((e, i) => [whole[i] - e, i]).sort((a, b) => a[0] - b[0]).map(([, i]) => i)
-  for (const i of order.slice(0, 100 - whole.reduce((a, b) => a + b, 0))) whole[i] += 1
-  return { human: whole[0], agent: whole[1], unsure: whole[2] }
-}
-
 const actions = [...first.actions.map((a) => ({ ...a, tab: 1 })), ...second.actions.map((a) => ({ ...a, at_ms: move(a.at_ms), tab: 2 }))].sort(byTime("at_ms"))
 const pages = [...first.pages.map((p) => ({ ...p, tab: 1 })), ...second.pages.map((p) => ({ ...p, at_ms: move(p.at_ms), tab: 2 }))].sort(byTime("at_ms"))
 const tabReplay = (r, chunks, start) => ({ start_ms: start, start_url: r.start_url, chunks, missing: r.missing })
 const summary = {
   ...first.session, id: SESSION, when: WHEN, duration_ms: length, pages: pages.length, share: share(actions),
-  tabs: [{ start_ms: 0, end_ms: first.timeline.duration_ms, segments: first.timeline.segments },
-    { start_ms: OPENS_AT_MS, end_ms: move(second.timeline.duration_ms), segments: secondSegments }],
-  agents: [{ name: first.session.agent, certainty: first.session.certainty }, { name: second.session.agent, certainty: second.session.certainty }],
+  tabs: [{ tab: 1, start_ms: 0, end_ms: first.timeline.duration_ms, segments: first.timeline.segments },
+    { tab: 2, start_ms: OPENS_AT_MS, end_ms: move(second.timeline.duration_ms), segments: secondSegments }],
+  agents: [first, second].map(({ session: s }) => ({ name: s.agent, label: s.agent_label, category: s.agent_category, certainty: s.certainty })),
 }
 delete summary.segments
 write(`session/${SESSION}`, {
@@ -65,11 +47,13 @@ write(`session/${SESSION}`, {
     network: first.server.network, note: null },
   tabs: [
     { id: first.session.id, tab: 1, start_ms: 0, end_ms: first.timeline.duration_ms, verdict: first.session.verdict, evidence: first.session.evidence,
-      agent_turns: first.session.agent_turns, agent: first.session.agent, certainty: first.session.certainty, percent: first.percent,
+      agent_turns: first.session.agent_turns, agent: first.session.agent, agent_label: first.session.agent_label,
+      agent_category: first.session.agent_category, certainty: first.session.certainty, percent: first.percent,
       summary: first.summary, layers: first.layers, segments: first.timeline.segments, handoffs: first.timeline.handoffs,
       replay: tabReplay(first.replay, first.replay.chunks, first.replay.start_ms) },
     { id: SECOND, tab: 2, start_ms: OPENS_AT_MS, end_ms: move(second.timeline.duration_ms), verdict: second.session.verdict, evidence: second.session.evidence,
-      agent_turns: second.session.agent_turns, agent: second.session.agent, certainty: second.session.certainty, percent: second.percent,
+      agent_turns: second.session.agent_turns, agent: second.session.agent, agent_label: second.session.agent_label,
+      agent_category: second.session.agent_category, certainty: second.session.certainty, percent: second.percent,
       summary: second.summary, layers: second.layers, segments: secondSegments, handoffs: [crossing],
       replay: tabReplay(second.replay, secondChunks, move(second.replay.start_ms)) },
   ],

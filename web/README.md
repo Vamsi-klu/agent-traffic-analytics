@@ -11,7 +11,7 @@ Rules: [`../DESIGN.md`](../DESIGN.md). Users never need Node: a release runs `np
     npm test               # node --test on scripts/*.test.mjs and tests/*.test.mjs: the schema checker, the fixture /api, check:dist,
                            # and the pages in Chromium (tests/: home, dashboard, the session list, the session and replay pages,
                            # the registration card, light under a dark system)
-    npm run visual         # pixel diff of the component overview + 9 pages against visual/baseline/
+    npm run visual         # pixel diff of the component overview + 10 pages against visual/baseline/
     npm run visual:update  # accept the current look as the baseline (commit it with the change)
     npm run shots -- <dir> # 1280px and 485px screenshots of every page, fails on horizontal scroll
     node scripts/replay-fixtures.mjs  # re-records the sample replays in the test site's shop (tests/site; a scratch AgentCake, ~3 min)
@@ -50,7 +50,7 @@ if it doesn't (`src/components/cake/page-state.tsx`). The contract has three par
 | `GET /api/settings` | `Settings` | `settings` |
 | `POST /api/settings` (JSON, only the fields to change) | the whole `Settings`; 400 with an error body for a bad value | `settings-update` (body) |
 | `GET /api/timezones` | `Timezones`: the time zones Settings lists, UTC first, each with its offset from UTC now | `timezones` |
-| `POST /api/delete` (JSON: `{"sessions": ["<id>"]}` or `{"all": true}`) | the replay dialog deletes one whole visit by its canonical session ID. Settings deletes every session. The response reports sessions found and the live database and backup cleanup outcomes. | — |
+| `POST /api/delete` (JSON: `{"visit": "<id>"}`, `{"sessions": ["<id>"]}` or `{"all": true}`) | the replay dialog deletes exactly the visit its session ID names, every tab of it. `agentcake delete` names sessions, each with the sessions cut from its tab. Settings deletes every session. The response reports sessions found, the database's rewrite, each backup (one that couldn't be cleaned has its `error`) and cake.log (`log_error`); running the same deletion again finishes what is left. | — |
 | `GET /api/setup` | `Setup`: the sentence for a coding agent (EN / 中文), commands, example preview, how many sessions are recorded (the home page is the dashboard from the first one on) | `setup` |
 | `GET /api/register` | `Registration`: whether this data folder has registered (until it has, every page shows the registration card), what it sent and when, the checks the card makes, where to ask for deletion | `register` |
 | `POST /api/register` (JSON: the text "View registration data" shows) | the new `Registration` once Tartini AI took it; 400 for a body the page doesn't write, 409 when registered already, 502 / 503 saying why it wasn't sent | `register-payload` (body) |

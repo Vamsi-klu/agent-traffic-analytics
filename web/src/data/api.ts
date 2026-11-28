@@ -72,10 +72,10 @@ export const api = {
   timezones: (signal?: AbortSignal) => request<Timezones>("timezones", { signal }),
   /** "Delete all data" on the settings page, after its Dialog: every session and its replay (POST /api/delete). */
   deleteEverything: () =>
-    request<unknown>("delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true }) }),
-  /** Deletes the visit named by the displayed session ID, including every tab and its replay. */
+    request<SessionDeletion>("delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all: true }) }),
+  /** Deletes exactly the visit named by the displayed session ID, every tab and its replay, and no later visit of a tab. */
   deleteSession: (id: string) =>
-    request<SessionDeletion>("delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessions: [id] }) }),
+    request<SessionDeletion>("delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visit: id }) }),
   registration: (signal?: AbortSignal) => request<Registration>("register", { signal }),
   /** The press of "Register and continue": body is the very text "View registration data" showed (src/lib/registration.ts). */
   register: (body: string) =>

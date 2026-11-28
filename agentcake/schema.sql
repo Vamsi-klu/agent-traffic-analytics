@@ -159,3 +159,10 @@ CREATE TABLE IF NOT EXISTS web_paths(session_id TEXT NOT NULL, path TEXT NOT NUL
 -- The database's own state as JSON values: schema version, what `agentcake migrate` did. A person's settings stay
 -- in config.json.
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_ms INT NOT NULL) WITHOUT ROWID;
+
+-- A deletion this database has done while a backup or cake.log may still hold what it took (delete.py): id, the first
+-- id it was asked for; tabs and visits, JSON arrays of the tab sessions and visits it took; created_ms, when. Written
+-- in the deletion's own transaction and deleted once no backup and no log line is left, so that running the deletion
+-- again finishes it even when its ids name nothing here any more. No session_id column: not a session's rows.
+CREATE TABLE IF NOT EXISTS deletions(id TEXT PRIMARY KEY, tabs TEXT NOT NULL, visits TEXT NOT NULL,
+    created_ms INT NOT NULL) WITHOUT ROWID;

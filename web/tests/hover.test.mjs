@@ -8,9 +8,11 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { after, before, test } from "node:test"
 import { CLARITY, WORDS } from "../src/lib/words.ts"
-import { openTab, sample, scrolled, startApp } from "./app.mjs"
+import { avatarLooks, openTab, sample, scrolled, startApp, unsureGrey } from "./app.mjs"
 
 const judging = JSON.parse(readFileSync(new URL("../../agentcake/data/judging.en.json", import.meta.url), "utf8"))
+/** The unnamed samples' label: no name, an automated browser (19fc-90, the dashboard's agents). */
+const AUTOMATED = [judging.names.unnamed.label, judging.names.kinds.automated.label].join(judging.names.separator)
 const WAIT_MS = 15000
 let app
 before(async () => { app = await startApp() })
@@ -188,12 +190,12 @@ test("a badge's or a name's hint opens on keyboard focus where it stands alone: 
   const unnamed = await open("#/sessions/19fc-90", REPLAY)
   try {
     const header = unnamed.page.locator("h1").locator("xpath=..")
-    await hint(unnamed.page, header.locator('[data-slot="badge"]').filter({ hasText: new RegExp(`^${judging.names.unnamed.label}$`) }), judging.names.unnamed.about, "focus")
+    await hint(unnamed.page, header.locator('[data-slot="badge"]').filter({ hasText: new RegExp(`^${AUTOMATED}$`) }), judging.names.kinds.automated.about, "focus")
   } finally { await unnamed.close() }
   const dashboard = await open("#/dashboard", TOTALS)
   try {
-    const item = dashboard.page.getByRole("list", { name: WORDS.agentsByName }).locator("li").filter({ hasText: judging.names.unnamed.label })
-    await hint(dashboard.page, item.locator("[tabindex]"), judging.names.unnamed.about, "focus")
+    const item = dashboard.page.getByRole("list", { name: WORDS.agentsByName }).locator("li").filter({ hasText: AUTOMATED })
+    await hint(dashboard.page, item.locator("[tabindex]"), judging.names.kinds.automated.about, "focus")
   } finally { await dashboard.close() }
 })
 
@@ -207,7 +209,7 @@ test("inside a session row, a link that has the focus, every hint opens on hover
       [row("7f3a-c1").locator('[data-slot="badge"]').filter({ hasText: "Claude in Chrome" }), judging.names.likely.about],
       [row("7f3a-c1").locator('[data-category="human_agent"]'), judging.turns.human_agent.about],
       [row("5a7d-3e").locator('[data-slot="badge"]').filter({ hasText: judging.evidence.thin.label }), judging.evidence.thin.about],
-      [row("19fc-90").locator('[data-slot="badge"]').filter({ hasText: new RegExp(`^${judging.names.unnamed.label}$`) }), judging.names.unnamed.about],
+      [row("19fc-90").locator('[data-slot="badge"]').filter({ hasText: new RegExp(`^${AUTOMATED}$`) }), judging.names.kinds.automated.about],
     ]) await hint(tab.page, element, text)
     assert.equal(await tab.page.getByRole("img", { name: WORDS.rowMarker }).count(), list.results.filter((s) => s.verdict === "agent").length,
       "each Agent row's Crumb is named for screen readers")
@@ -234,7 +236,7 @@ test("a long agent name on Top agents shows whole on hover, the warning line on 
   const tab = await openTab(app)
   try {
     await tab.page.route("**/api/setup", (r) => r.fulfill({ json: RECORDED }))
-    await tab.page.route("**/api/web**", (r) => r.fulfill({ json: { ...sample("web"), agents: [{ name: long, sessions: 3, visitors: 2, page_views: 4, active_ms: 60000, pages_per_session: 2 }] } }))
+    await tab.page.route("**/api/web**", (r) => r.fulfill({ json: { ...sample("web"), agents: [{ name: long, label: long, category: null, sessions: 3, visitors: 2, page_views: 4, active_ms: 60000, pages_per_session: 2 }] } }))
     await tab.page.goto(app.url("#/dashboard"))
     const name = card(tab.page, WORDS.agentsChart).locator("foreignObject").getByText(long, { exact: true })
     await name.waitFor({ timeout: WAIT_MS })
@@ -250,3 +252,54 @@ test("a long agent name on Top agents shows whole on hover, the warning line on 
   } finally { await overview.close() }
 })
 
+
+test("an agent no name fits says what its evidence shows: Unnamed's labels grey, a company's its own avatar, each with its sentence", async () => {
+  const { names } = judging, join = (...parts) => parts.join(names.separator)
+  const base = sample("sessions").results.find((s) => s.id === "19fc-90")
+  const looks = [ // label, category, operator, form (as the API gives them), the sentences on hover
+    [join(names.unnamed.label, names.kinds.cloud_browser.label), "cloud_browser", null, "cloud_browser", [names.kinds.cloud_browser.about]],
+    [join(names.unnamed.label, names.kinds.extension.label), "extension", null, "extension", [names.kinds.extension.about]],
+    [names.unnamed.label, "local_agent", null, null, [names.unnamed.about]],
+    ["OpenAI", "infrastructure", "OpenAI", null, [names.operator.about.replace("{operator}", "OpenAI")]],
+    [join("OpenAI", names.kinds.cloud_browser.label), "infrastructure", "OpenAI", "cloud_browser", [names.operator.about.replace("{operator}", "OpenAI"), names.kinds.cloud_browser.about]],
+  ]
+  const rows = looks.map(([label, category, operator, form], i) => ({ ...base, id: `look-${i}`, agent_label: label, agent_category: category,
+    agent_operator: operator, agent_form: form }))
+  const tab = await openTab(app)
+  try {
+    await tab.page.route("**/api/setup", (r) => r.fulfill({ json: RECORDED }))
+    await tab.page.route("**/api/sessions**", (r) => r.fulfill({ json: { ...sample("sessions"), results: rows } }))
+    await tab.page.goto(app.url("#/sessions"))
+    await tab.page.locator(LIST).waitFor({ timeout: WAIT_MS })
+    const grey = await unsureGrey(tab.page)
+    for (const [i, [label, , , , lines]] of looks.entries()) {
+      const tag = tab.page.locator(`a[href="#/sessions/look-${i}"]`).locator('[data-slot="badge"]').filter({ hasText: new RegExp(`^${label}$`) })
+      const [avatar] = await avatarLooks(tag)
+      assert.equal(avatar.fill === grey, label.startsWith(names.unnamed.label), `${label}: grey only when it starts with Unnamed`)
+      for (const line of lines) await hint(tab.page, tag, line)
+    }
+  } finally { await tab.close() }
+})
+
+test("an agent's avatar and hover come from the operator and form the API gives beside its label, never from the label's words", async () => {
+  const { names } = judging, about = names.operator.about.replace("{operator}", "OpenAI")
+  const base = sample("sessions").results.find((s) => s.id === "19fc-90")
+  // one company's agent twice, its label written two ways: the company's own avatar both times, and what the form shows
+  const looks = [
+    { agent_label: "OpenAI", agent_operator: "OpenAI", agent_form: null, lines: [about] },
+    { agent_label: "OpenAI (in the cloud)", agent_operator: "OpenAI", agent_form: "cloud_browser", lines: [about, names.kinds.cloud_browser.about] },
+  ]
+  const rows = looks.map(({ lines, ...look }, i) => ({ ...base, id: `parts-${i}`, agent_category: "infrastructure", ...look }))
+  const tab = await openTab(app)
+  try {
+    await tab.page.route("**/api/setup", (r) => r.fulfill({ json: RECORDED }))
+    await tab.page.route("**/api/sessions**", (r) => r.fulfill({ json: { ...sample("sessions"), results: rows } }))
+    await tab.page.goto(app.url("#/sessions"))
+    await tab.page.locator(LIST).waitFor({ timeout: WAIT_MS })
+    const tags = looks.map((look, i) => tab.page.locator(`a[href="#/sessions/parts-${i}"]`).locator('[data-slot="badge"]')
+      .filter({ hasText: look.agent_label }))
+    const [first, second] = [(await avatarLooks(tags[0]))[0], (await avatarLooks(tags[1]))[0]]
+    assert.deepEqual(second, first, "the company's avatar, however its label is written")
+    for (const [i, look] of looks.entries()) for (const line of look.lines) await hint(tab.page, tags[i], line)
+  } finally { await tab.close() }
+})

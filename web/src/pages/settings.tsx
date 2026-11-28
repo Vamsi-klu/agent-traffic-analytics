@@ -23,6 +23,7 @@ import { Loaded } from "@/components/cake/page-state"
 import { LAYERS } from "@/components/cake/reasons"
 import { TimezonePicker, type ZoneChoice } from "@/components/cake/timezone-picker"
 import { api, asApiError, useApi } from "@/data/api"
+import { cleanupLeft, deletionFailure } from "@/data/deletion"
 import type { Connection, LayerId, Registration, Settings, SettingsUpdate } from "@/data/types"
 import { NO_VALUE, PERCENT, bytes, integer, mbToBytes, percent } from "@/lib/format"
 import { PRODUCT_NAME } from "@/lib/product"
@@ -229,12 +230,19 @@ function DeleteEverything({ sessions, where, onDeleted }: { sessions: number; wh
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
+  const [left, setLeft] = useState(false) // every session is gone, but a backup or the log is left: Delete runs it again
   const remove = () => {
     setBusy(true)
-    api.deleteEverything().then(() => { setOpen(false); setFailed(null); onDeleted() }, (e: unknown) => setFailed(asApiError(e).message)).finally(() => setBusy(false))
+    setFailed(null)
+    setLeft(false)
+    api.deleteEverything().then((result) => {
+      onDeleted()
+      if (cleanupLeft(result)) setLeft(true)
+      else setOpen(false)
+    }, (e: unknown) => setFailed(deletionFailure(e, WORDS.deleteSession.retry))).finally(() => setBusy(false))
   }
   return (
-    <Dialog open={open} onOpenChange={(next) => { setOpen(next); setFailed(null) }}>
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); setFailed(null); setLeft(false) }}>
       <DialogTrigger asChild><Button variant="destructive" size="sm" className="self-start"><Trash2 aria-hidden />Delete all data</Button></DialogTrigger>
       <DialogContent>
         <DialogHeader>
@@ -242,6 +250,7 @@ function DeleteEverything({ sessions, where, onDeleted }: { sessions: number; wh
           <DialogDescription>{`This deletes every session and its replay from ${where}, including the ${sessionCount(sessions)} in your session lists. You can't undo this action.`}</DialogDescription>
         </DialogHeader>
         {failed && <Alert variant="destructive"><AlertDescription>{`Not all data could be deleted. ${failed}`}</AlertDescription></Alert>}
+        {left && <Alert variant="warn"><AlertDescription>{WORDS.deleteAll.cleanup}</AlertDescription></Alert>}
         <DialogFooter>
           <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
           <Button variant="destructive" onClick={remove} disabled={busy}>Delete</Button>

@@ -137,11 +137,12 @@ def seen(con, session_id, own, epoch, length, end):
     agent_acted = _agent_took_part(found, judged)
     visit = pages.Visit(views, found, epoch)
     layers = reasons.layers(layers_json, reasons_json, epoch, turns == HUMAN_AGENT, verdict)
-    story = Story(epoch, runs if verdict != BOT else [], own["agent"], layers, judged, found)
+    who = own["agent"] or visits.who_of(verdict, detail_json)  # a name, else what the evidence shows (its parts)
+    story = Story(epoch, runs if verdict != BOT else [], who, layers, judged, found)
     why = _behavior_why(layers_json)
     page_views = visits.page_count({view: history for view, history in views.items() if view is not None})
     return Seen(
-        title=title(verdict, turns, verdict_class, own["agent"], runs, evidence, judged, why=why,
+        title=title(verdict, turns, verdict_class, who, runs, evidence, judged, why=why,
                     agent_acted=agent_acted),
         summary=verdict_summary(verdict, turns or evidence, detail.get("judging"), kept, story),
         percent=None if (verdict == HUMAN and why == TOUCH) else detail.get("percent"),
@@ -171,7 +172,7 @@ def title(verdict, turns, verdict_class, agent, runs, evidence=None, handoffs=No
     several = len({turn["agent"] for turn in told_turns if turn["who"] == AGENT}) > 1
     if turns == HUMAN_AGENT or (turns and several):
         if turns == HUMAN_AGENT and not agent_acted:
-            return words["with_agent"].format(agent=agent) if agent else words["with_unnamed"]
+            return _with(agent, words)
         if told_turns:
             return _turns([(turn["who"], turn["agent"]) for turn in told_turns], agent, words)
     if evidence:
@@ -181,8 +182,34 @@ def title(verdict, turns, verdict_class, agent, runs, evidence=None, handoffs=No
     if verdict == HUMAN:
         return words["human"]
     if agent:
-        return words["agent"].format(agent=agent)
+        return _called(agent, words)
     return words["unnamed"] if turns else words["unsure"]
+
+
+def _called(agent, words, later=False):
+    """An agent in a title's or a summary's words: its name (a str); without one (verdict_text.LabelParts), the
+    operator's agent ("OpenAI's agent", or what else the evidence shows there: "OpenAI's cloud browser"), else an
+    unnamed one with what its evidence shows ("An unnamed automated browser"); None: an unnamed agent. later: inside
+    the line."""
+    if isinstance(agent, str):
+        return words["agent"].format(agent=agent)
+    kinds = verdict_text.judging()["names"]["kinds"]
+    if agent and agent.operator:
+        if agent.form:
+            return words["operator_form"].format(operator=agent.operator, form=kinds[agent.form]["label"].lower())
+        return words["operator"].format(operator=agent.operator)
+    if agent:
+        kind = kinds[agent.form]["label"].lower()
+        return words["unnamed_kind_later" if later else "unnamed_kind"].format(kind=kind)
+    return words["unnamed_later" if later else "unnamed"]
+
+
+def _with(agent, words):
+    """A Human + agent session whose agent took no part: a human, with the agent the title names, or with what the
+    evidence shows of one no name fits."""
+    if isinstance(agent, str) or (agent and agent.operator):
+        return words["with_agent"].format(agent=_called(agent, words, later=True))
+    return words["with_kind"].format(agent=_called(agent, words, later=True)) if agent else words["with_unnamed"]
 
 
 def _behavior_why(layers_json):
@@ -201,10 +228,10 @@ def _turns(order, agent, words):
         if who == HUMAN:
             part = words["human"] if said is None else words["human_again" if HUMAN in seen else "human_later"]
             identity = HUMAN
-        elif name:
+        elif isinstance(name, str):
             part = words["agent_again" if identity in seen else "agent"].format(agent=name)
         else:
-            part = words["unnamed_again" if identity in seen else ("unnamed" if said is None else "unnamed_later")]
+            part = words["unnamed_again"] if identity in seen else _called(name, words, later=said is not None)
         seen.add(identity)
         said = part if said is None else words["then"].format(before=said, after=part)
     return said
@@ -320,9 +347,9 @@ def _agent_took_part(acts, handoffs):
 def _who(actor, agent, again, words):
     if actor == HUMAN:
         return words["human_again" if again else "human"]
-    if agent:
+    if isinstance(agent, str):
         return words["agent"].format(agent=agent)
-    return words["unnamed_again" if again else "unnamed"]
+    return words["unnamed_again"] if again else _called(agent, words)
 
 
 def _pointing(verdict, layers):

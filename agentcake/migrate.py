@@ -41,6 +41,15 @@ class BackupFailed(RuntimeError):
     (it is removed). Nothing was changed."""
 
 
+class NoRoom(BackupFailed):
+    """No backup for want of free disk; needed: the bytes it needs (the database's size times
+    backup_free_space_factor), which the dashboard says while the upgrade to visits waits (visit_upgrade.py)."""
+
+    def __init__(self, message, needed):
+        super().__init__(message)
+        self.needed = needed
+
+
 def migrate(dry_run=False, now_ms=None, cfg=SETTINGS):
     now_ms = clock_ms() if now_ms is None else now_ms
     db = paths.db_file()
@@ -157,7 +166,7 @@ def backup(db, now_ms, cfg=SETTINGS):
     backup_free_space_factor), _backup(); raises BackupFailed, saying why, having changed nothing."""
     need, free = _database_bytes(db) * cfg["backup_free_space_factor"], shutil.disk_usage(paths.home()).free
     if free < need:
-        raise BackupFailed(f"not enough free disk for the backup: {free:,} bytes free, {int(need):,} needed")
+        raise NoRoom(f"not enough free disk for the backup: {free:,} bytes free, {int(need):,} needed", int(need))
     return _backup(db, now_ms, cfg)
 
 

@@ -1,7 +1,7 @@
 {
   "$comment": "AgentCake's environment layer: each rule reads one trace of automation, of a named agent product, of a cloud machine or of an extension acting on the page. agentcake/detect/env_rules.py evaluates `match` (grammar in its docstring) against the signals env_signals.py builds, and a session-scope rule also against `touch` (whether the browser says it is a phone or tablet); a hit carries id, layer, kind, half, strength, grade and the value that matched. `scope`: page = on each page view, landing = the first page view only, session = the session as a whole. `botscent`: the botscent page-half reasons a rule stands for, so the two can be compared on recorded sessions. `names`: the agent product or automation tool a rule names; `suggests`: a name a rule hints at without proving it. `enabled`: the default; the user's config can switch any rule. `setting`: on a rule that is off by default, the page-script setting that turns it on: the rule runs on a visit recorded with that setting on, as the visit's page records say (signals.script_settings names the page record fields that say how the site owner had set cake.js). `date`: when the evidence was taken; product rules follow one product's build and must be re-checked when it changes. `family`: the rules that are one kind of evidence together (legend.families; the verdict counts them as one, verdict.json families). Rule definitions and collision notes taken from botscent 1.2.0 and BotD 2.0.0 (both MIT), and the conditions of fpscanner's checks (MIT), are credited in source_refs and THIRD_PARTY.md.",
   "version": 1,
-  "updated": "2026-11-22",
+  "updated": "2026-11-27",
   "legend": {
     "kinds": {
       "automation": "A trace of an automation driver, or of the flags it launches the browser with: an automated browser.",
@@ -18,7 +18,7 @@
     "strengths": {
       "hard": "No known collision outside the software it points at: behaviour does not overturn it.",
       "soft": "Real evidence with a known collision (DevTools, privacy tools, uncommon browsers): weighed with behaviour.",
-      "weak": "Goes into the reasons only; it changes no conclusion."
+      "weak": "Goes into the reasons only; it changes no class or row. A weak automation rule that names a tool is a reason, and names the tool, as likely, only in a browser that other traces already show is automated, and only when no other evidence points to a name. A weak rule that suggests a product (name-only) names an agent that other evidence found, when no other evidence finds a name."
     },
     "grades": {
       "measured": "We measured it ourselves (lab recordings or tartini.ai).",
@@ -27,7 +27,9 @@
       "inferred": "Inferred; neither measured nor taken from a detector."
     },
     "families": {
-      "phone_or_tablet": "A computer passing as a phone or tablet. Each rule reads only a page whose user agent names an iPhone, iPad, iPod or Android device, so no desktop page is read. A developer's device emulation and user-agent switchers make all of them hold at once, so together they are one kind of evidence."
+      "phone_or_tablet": "A computer passing as a phone or tablet. Each rule reads only a page whose user agent names an iPhone, iPad, iPod or Android device, so no desktop page is read. A developer's device emulation and user-agent switchers make all of them hold at once, so together they are one kind of evidence.",
+      "software_or_chromium": "A browser that draws in software (SwiftShader) or reports only the Chromium brand. A person's virtual machine without a GPU that runs a Linux distribution's Chromium makes them hold at once, and opening DevTools adds the DevTools-protocol leak, so together they are one kind of evidence.",
+      "injected_pointer": "Signs that the mouse input on a page came through the DevTools protocol. Each rule reads only a page of Chrome's engine on a Mac, Windows or Linux computer. A program that sends input that way moves the pointer to a spot and presses there with a pressure of 0, usually at whole pixels, so both rules can hold at once and together they are one kind of evidence. The pressure rule asks that every press, at 2 or more different spots, came at the spot of the pointer's last move: clicks that assistive tools make through Chrome's accessibility interface also report 0 but don't move the pointer. A remote browser or a person who controls a browser through the DevTools protocol leaves the traces of that setup too, and a site's own markup and scripts can leave look-alike traces, so those don't count with it. The whole-pixel rule is weak: it goes into the reasons only."
     }
   },
   "source_refs": {
@@ -35,17 +37,25 @@
     "BotD": "fingerprintjs/BotD 2.0.0 (npm build botd.esm.js; repository commit 193c471a), MIT: its detectors",
     "rebrowser": "rebrowser/rebrowser-bot-detector commit 55fa59b, README test descriptions; package.json says MIT but the repository has no LICENSE file, so only its published detection ideas are used, none of its code",
     "audit": "AgentCake's signal audit of 2026-11-12 (119 signals, ids sig-NNN; ours)",
-    "lab": "AgentCake's lab recordings of 2026-11-09 and 2026-11-11 (ours: env.js, raw.js, bs.js and the lab server's request log)", "runs": "AgentCake's own runs of agent products and of automation made to look human, on its test shop, 2026-11-13 and 2026-11-14 (ours; measured with agentcake eval), and of Playwright's phone and tablet emulation, 2026-11-19 (ours; cake.js uploads to its test collector, read with this rule table)",
+    "lab": "AgentCake's lab recordings of 2026-11-09 and 2026-11-11 (ours: env.js, raw.js, bs.js and the lab server's request log)", "runs": "AgentCake's own runs of agent products and of automation made to look human, on its test shop, 2026-11-13 and 2026-11-14 (ours; measured with agentcake eval), and of Playwright's phone and tablet emulation, 2026-11-19 (ours; cake.js uploads to its test collector, read with this rule table), and the test shop recordings of Grok Bot and Muse of 2026-11-26 and 2026-11-27 (ours; cake.js uploads to a server-mode AgentCake, read with this rule table)",
     "platforms": "AgentCake's simulation of the front doors websites put in front of it, 2026-11-18 (ours): the same visits uploaded with the headers CloudFront, an ALB, a Google Cloud load balancer, Cloudflare, nginx, Vercel and Caddy forward, after their documentation",
     "agent_markers": "AgentCake's table of agent products' marks, agentcake/data/agent_markers.json (ours; its own source_refs say where each mark comes from), read by env_signals into each page's markers",
     "fpscanner": "antoinevastel/fpscanner at 4255cfd8a23f (2026-08-05), MIT: src/detections/hasPlatformMismatch.ts, hasGPUMismatch.ts and hasMismatchPlatformWorker.ts (its exception for iOS in desktop mode); their conditions written as rules here, no code copied",
-    "playwright": "microsoft/playwright main at 09dab5d70932 (2026-11-19), Apache-2.0: packages/playwright-core/src/server/chromium/crPage.ts, calculateUserAgentMetadata and _updateUserAgent, which show what its phone emulation in Chromium sets (the user agent and its client hints) and leaves (navigator.platform, navigator.vendor); read, no code copied",
-    "mdn": "mdn/browser-compat-data at 589202441f49, CC0: api/NavigatorUAData.json (no version of Safari has navigator.userAgentData)"
+    "playwright": "microsoft/playwright, Apache-2.0, read, no code copied. At 09dab5d70932 (2026-11-19): packages/playwright-core/src/server/chromium/crPage.ts, calculateUserAgentMetadata and _updateUserAgent, which show what its phone emulation in Chromium sets (the user agent and its client hints) and leaves (navigator.platform, navigator.vendor). At a804c1935620 (2026-11-27): packages/injected/src/utilityScript.ts, the class UtilityScript whose evaluate runs the code Playwright evaluates in a page; packages/playwright-core/src/server/browserContext.ts (validateBrowserContextOptions: the default viewport is 1280x720), page.ts (emulatedSize: the screen is the viewport unless a screen is given) and chromium/crPage.ts (_updateViewport: Emulation.setDeviceMetricsOverride with that screen and a scale of 1 unless one is given)",
+    "puppeteer": "puppeteer/puppeteer main at d1ab44e96472 (2026-11-27), Apache-2.0: packages/puppeteer-core/src/common/util.ts (PuppeteerURL, the pptr: source URL Puppeteer gives every script it evaluates, and DEFAULT_VIEWPORT, 800x600), src/cdp/ExecutionContext.ts (where it adds the source URL) and src/cdp/EmulationManager.ts (setViewport sends Emulation.setDeviceMetricsOverride with a scale of 1 unless one is given and without a screen size, so the screen keeps its own); read, no code copied",
+    "puppeteer-extra": "berstend/puppeteer-extra at 39248f1f5dee, MIT: packages/puppeteer-extra-plugin-stealth/evasions/sourceurl/index.js, which removes the __puppeteer_evaluation_script__ source URL of older Puppeteer versions because pages can see it in stack traces; read, no code copied",
+    "mdn": "mdn/browser-compat-data at 589202441f49, CC0: api/NavigatorUAData.json (no version of Safari has navigator.userAgentData)",
+    "recorder": "AgentCake's recorder sessions of 2026-11-13 to 2026-11-16 (ours): a person's own visits to its test shop in Chrome on a Mac, and agent products' runs there (Claude in Chrome, the Codex in-app browser and its computer use, Antigravity's browser, ChatGPT for Chrome), recorded with the lab's raw.js"
   },
   "signals": {
     "network_headers": ["user-agent", "sec-ch-ua", "accept-language", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest"],
     "hidden_input": {"events": ["pointerdown", "keydown", "wheel", "input"], "pointer": "pointerdown"},
-    "script_settings": ["hook_dom"]
+    "pointer_input": {"events": ["pointermove", "pointerdown", "pointerup", "pointerover"], "move": "pointermove", "press": "pointerdown", "pointer_type": "mouse"},
+    "script_settings": ["hook_dom"],
+    "hook_frames": {
+      "pptrFrame": "(?:^|\\|)\\s*at (?:[^()|]+ \\((?:pptr:[^\\s|;()]*;|pptr:internal:|__puppeteer_evaluation_script__:)|(?:pptr:[^\\s|;()]*;|pptr:internal:|__puppeteer_evaluation_script__:)[^\\s|]*\\s*(?:\\||$))",
+      "utilityScriptFrame": "(?:^|\\|)\\s*at UtilityScript\\.evaluate \\(<anonymous>"
+    }
   },
   "botscent": {
     "version": "1.2.0",
@@ -285,7 +295,7 @@
       "collisions": "Chrome with its PDF viewer turned off (\"Download PDFs\") also reports no plugins."
     },
     {
-      "id": "env.auto.software-render-headless", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
+      "id": "env.auto.software-render-headless", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "soft", "enabled": true, "family": "software_or_chromium",
       "title": "The browser draws graphics in software, which can mean that Chrome is running without a window.",
       "detail": "WebGL uses SwiftShader on a desktop that isn't running Linux. On those systems, Chrome 138+ uses SwiftShader only in headless mode or when a special flag is set.",
       "match": {"all": [
@@ -297,10 +307,10 @@
       "grade": "measured", "date": "2026-11-11",
       "evidence": "Lab 2026-11-11: 12 of 12 headless Playwright sessions on macOS; 0 of 10 headed; 0 of 4 Claude in Chrome. Lab 2026-11-09: V05; 0 of 3 humans.",
       "sources": ["rebrowser:headless", "audit:sig-027", "lab"],
-      "collisions": "Chrome started with --enable-unsafe-swiftshader, or a machine whose GPU Chrome blocks (rebrowser: no automatic fallback since Chrome 138). Linux is left to env.cloud.linux-swiftshader."
+      "collisions": "Chrome started with --enable-unsafe-swiftshader, or a machine whose GPU Chrome blocks (rebrowser: no automatic fallback since Chrome 138). Linux is left to env.cloud.linux-swiftshader. In the software_or_chromium family: with a plain Chromium build's brand list or the DevTools-protocol leak alone, it leaves a person Human."
     },
     {
-      "id": "env.auto.chromium-only-brand", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
+      "id": "env.auto.chromium-only-brand", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "soft", "enabled": true, "family": "software_or_chromium",
       "title": "The browser reports the same brand information as Chrome for Testing, which automation tools use by default.",
       "detail": "On a desktop, the brand list has only Chromium. Chrome for Testing, the default browser for Playwright and Puppeteer, reports this brand list.",
       "match": {"all": [
@@ -312,7 +322,7 @@
       "grade": "measured", "date": "2026-11-11",
       "evidence": "Lab 2026-11-11: 10 of 10 headed Playwright sessions (Chrome for Testing); headless ones carry HeadlessChrome instead; 0 of 4 Claude in Chrome. Lab 2026-11-09: V06; 0 of 3 humans.",
       "sources": ["rebrowser:useragent", "lab"],
-      "collisions": "People who browse with a plain Chromium build (Linux distribution packages, ungoogled-chromium). Edge, Brave and Opera add their own brand and do not match."
+      "collisions": "People who browse with a plain Chromium build (Linux distribution packages, ungoogled-chromium). Edge, Brave and Opera add their own brand and do not match. In the software_or_chromium family: with software rendering or the DevTools-protocol leak alone, it leaves a person Human."
     },
     {
       "id": "env.auto.default-viewport", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "weak", "enabled": true,
@@ -329,6 +339,49 @@
       "collisions": "An ordinary window can end up at these sizes (rebrowser rates it a hint, not proof)."
     },
     {
+      "id": "env.auto.playwright-default-screen", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "weak", "enabled": true,
+      "title": "The page area and the screen are both 1280x720, the size Playwright gives a page by default.",
+      "detail": "In Chrome, the page area, the screen and its available area are 1280x720 at pixel ratio 1, in a window bigger than the page or with no display at all (headless). Playwright opens pages at 1280x720 unless told otherwise and reports the same size for the screen. Puppeteer keeps the screen's own size.",
+      "match": {"all": [{"path": "env.window.iw", "eq": 1280}, {"path": "env.window.ih", "eq": 720},
+                        {"path": "env.screen.w", "eq": 1280}, {"path": "env.screen.h", "eq": 720},
+                        {"path": "env.screen.aw", "eq": 1280}, {"path": "env.screen.ah", "eq": 720},
+                        {"path": "env.dpr", "eq": 1}, {"path": "env.userAgent", "regex": "Chrome/[0-9]"},
+                        {"any": [{"path": "env.window.ow", "gt": 1280}, {"path": "env.window.oh", "gt": 720},
+                                 {"path": "env.userAgent", "regex": "HeadlessChrome/[0-9]"}]}]},
+      "names": "playwright",
+      "report": ["env.window.iw", "env.window.ih", "env.screen.w", "env.screen.h", "env.dpr"],
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "Our own runs of 2026-11-13 and 2026-11-14: 84 Playwright sessions (Playwright's MCP server in its screenshot mode, an MCP server built on Playwright and Playwright's own command line, each driven by three AI coding tools) had it on every page; all 84 were automated browsers that no trace named. Of the 1,437 tab sessions in the eval's data sets and two websites' data, it held on these 84 only: no person, no agent product and no other tool, not even Puppeteer's dev-browser, whose 1280x720 page kept an 800x600 screen. Playwright's source: the default viewport is 1280x720, the emulated screen is the viewport unless one is given, and the scale is 1.",
+      "sources": ["rebrowser:viewport", "playwright:viewport", "puppeteer:setViewport", "runs"],
+      "collisions": "Another tool that gives the screen a 1280x720 page's size would match; none did in our data. A window that is only its page (a kiosk or full screen on a 1280x720 display) doesn't, unless the browser is headless. It names no one on its own: only a browser that other traces show is automated gets the name, as likely, and only there is it listed."
+    },
+    {
+      "id": "env.auto.puppeteer-default-viewport", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "weak", "enabled": true,
+      "title": "The page area is 800x600, Puppeteer's default page size, inside a wider window.",
+      "detail": "In Chrome, the page area is 800x600 at pixel ratio 1 while the window is wider than 816 pixels. A window is wider than its page only when something sets the page size. Puppeteer gives a page 800x600 unless told otherwise.",
+      "match": {"all": [{"path": "env.window.iw", "eq": 800}, {"path": "env.window.ih", "eq": 600},
+                        {"path": "env.window.ow", "gt": 816}, {"path": "env.dpr", "eq": 1},
+                        {"path": "env.userAgent", "regex": "Chrome/[0-9]"}]},
+      "names": "puppeteer",
+      "report": ["env.window.iw", "env.window.ih", "env.window.ow", "env.window.oh", "env.dpr"],
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "Our own runs of 2026-11-13 and 2026-11-14: 40 sessions of Puppeteer's MCP server (driven by three AI coding tools) showed an 800x600 page at pixel ratio 1 in a 1280x800 or 1440x900 window on every page; all 40 were automated browsers that no trace named. Of the 1,437 tab sessions in the eval's data sets and two websites' data, it held on these 40 only. Other Puppeteer tools set their own page size (dev-browser 1280x720, Midscene the window's), so it doesn't find them. Puppeteer's source: the default viewport is 800x600 at scale 1, set with Emulation.setDeviceMetricsOverride.",
+      "sources": ["rebrowser:viewport", "puppeteer:setViewport", "runs"],
+      "collisions": "Another tool that sets an 800x600 page in a wider window (a DevTools-protocol client of its own, a port of Puppeteer) would match; none did in our data. So would DevTools' device mode set to 800x600, or a docked DevTools panel that leaves exactly 800x600. A headless browser's own 800x600 window is no wider than its page, so it doesn't. It names no one on its own: only a browser that other traces show is automated gets the name, as likely, and only there is it listed."
+    },
+    {
+      "id": "env.auto.puppeteer-eval-stack", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "hard", "enabled": false, "setting": "hook_dom",
+      "title": "Puppeteer, an automation tool, called browser functions on this page.",
+      "detail": "A frame of a DOM call's stack trace is code at pptr: or __puppeteer_evaluation_script__, the addresses Puppeteer gives the code it runs in a page.",
+      "match": {"some": "auto.hookHits", "where": {"all": [{"any": [{"path": "pptr", "eq": true}, {"path": "puppeteerEval", "eq": true}]},
+                                                          {"path": "pptrFrame", "eq": true}]}},
+      "names": "puppeteer",
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "Our own runs of 2026-11-13 and 2026-11-14, recorded with the DOM-lookup watch on: 61 Puppeteer sessions (Puppeteer's MCP server, dev-browser and Midscene) had a frame beginning with pptr: in the stack of a watched lookup. No session of another tool, an agent product or a person had one: 945 such sessions where the watch saw a lookup (14 people, 261 Playwright, 80 Selenium, 590 of other tools and agent products). Puppeteer gives every script it evaluates a pptr: source URL; older versions used __puppeteer_evaluation_script__, which puppeteer-extra's stealth plugin removes because pages can see it. Off by default: cake.js must wrap the site's own DOM methods to see it.",
+      "sources": ["rebrowser:sourceUrlLeak", "rebrowser:mainWorldExecution", "puppeteer:PuppeteerURL", "puppeteer-extra:sourceurl", "audit:sig-051", "runs"],
+      "collisions": "None known: another tool would have to give its code Puppeteer's source URLs. A page's own address with these words in it (a host named pptr, a script file named after them) doesn't count: the frame's address must begin with them. It only names the tool where the DOM-lookup watch's own rule holds too. Wrapping the site's document.querySelector and friends can break a site or slow it down, so the site owner turns it on in settings."
+    },
+    {
       "id": "env.auto.main-world-eval-stack", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "hard", "enabled": false, "setting": "hook_dom",
       "title": "An automation script called browser functions on this page.",
       "detail": "The stack trace of a DOM call includes pptr:, UtilityScript, or __puppeteer_evaluation_script__.",
@@ -337,6 +390,17 @@
       "evidence": "Lab 2026-11-09: Playwright's page.evaluate clicks (V12) left UtilityScript in the stack of the hooked querySelector. Off by default: cake.js must wrap the site's own DOM methods to see it.",
       "sources": ["rebrowser:mainWorldExecution", "rebrowser:sourceUrlLeak", "audit:sig-051", "lab"],
       "collisions": "None known. Wrapping the site's document.querySelector and friends can break a site or slow it down, so the site owner turns it on in settings."
+    },
+    {
+      "id": "env.auto.playwright-eval-stack", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "hard", "enabled": false, "setting": "hook_dom",
+      "title": "Playwright, an automation tool, called browser functions on this page.",
+      "detail": "A frame of a DOM call's stack trace is UtilityScript.evaluate on code that has no address: how Playwright runs code in a page.",
+      "match": {"some": "auto.hookHits", "where": {"all": [{"path": "utilityScript", "eq": true}, {"path": "utilityScriptFrame", "eq": true}]}},
+      "names": "playwright",
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "Lab 2026-11-09: Playwright's page.evaluate clicks (V12) left UtilityScript in the stack of the hooked querySelector. Our own runs of 2026-11-13 and 2026-11-14, recorded with the DOM-lookup watch on: 6 Playwright sessions (an MCP server built on Playwright and Playwright's own command line) had UtilityScript's frame for code with no address in the stack of a watched lookup; the lab's own recordings kept no stack text. No session of another tool, an agent product or a person had one: 843 such sessions where the watch saw a lookup (14 people, 159 Puppeteer, 80 Selenium, 590 of other tools and agent products). Most Playwright sessions show no such frame: Playwright runs its own lookups in a separate world of the page, which the watch doesn't see. Off by default: cake.js must wrap the site's own DOM methods to see it.",
+      "sources": ["rebrowser:mainWorldExecution", "playwright:utilityScript", "audit:sig-051", "lab", "runs"],
+      "collisions": "None known: the frame must be UtilityScript's code with no address. A site's own script named UtilityScript has its file's address, so it doesn't count. It only names the tool where the DOM-lookup watch's own rule holds too. A helper of another tool or extension that is also called UtilityScript, with an evaluate method, evaluated in the page with no address, would match; none is known. Wrapping the site's document.querySelector and friends can break a site or slow it down, so the site owner turns it on in settings."
     },
     {
       "id": "env.auto.electron", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "weak", "enabled": true,
@@ -411,6 +475,37 @@
       "evidence": "BotD detectLanguagesLengthInconsistency (older headless Chrome). None in the lab.",
       "sources": ["BotD:detectLanguagesLengthInconsistency"],
       "collisions": "Untested; privacy settings that empty the list would match."
+    },
+    {
+      "id": "env.auto.zero-pressure-press", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "soft", "enabled": true, "family": "injected_pointer",
+      "title": "Each mouse press on this page reported no pressure, right where the pointer had last moved, as a program's clicks do. This can be an AI tool working for a human or a script.",
+      "detail": "The page had mouse presses at 2 or more different spots. Every press reported a pressure of 0 and came at the spot of the pointer's last move. In Chrome, a press of a mouse or trackpad reports 0.5. A program that sends input through the DevTools protocol reports 0 unless it sets a pressure, and it moves the pointer to the spot first. Clicks that assistive tools make through Chrome's accessibility interface also report 0, but they don't move the pointer.",
+      "match": {"all": [
+        {"path": "env.uaData.platform", "in": ["macOS", "Windows", "Linux"]}, {"path": "env.uaData.mobile", "eq": false},
+        {"path": "pointer_input.presses", "gte": 2}, {"path": "pointer_input.presses_above_zero", "eq": 0},
+        {"path": "pointer_input.presses_after_move", "divide_by": "pointer_input.presses", "gte": 1},
+        {"path": "pointer_input.press_places", "gte": 2}
+      ]},
+      "report": ["pointer_input.presses", "pointer_input.press_places"],
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "AgentCake's recordings, 2026-11-13 to 2026-11-27. People: 11 recorder sessions of a person in Chrome on a Mac with a trackpad pressed 290 times, every press with a pressure of 0.5, and so did the 33 presses of the same person's 2 sessions on the 0.6.0 test server. Pressure 0 on every press of a page, each at the spot of the pointer's last move, at 2 or more different spots: the Codex in-app browser (53 of 104 recorder sessions; 443 of its 444 presses report 0), Codex computer use (54 of 112), Antigravity's browser (5 of 10, and on tartini.ai and the test servers), ChatGPT for Chrome (3 of 7) and the runs of Puppeteer, Selenium and the tools built on them (undetected-chromedriver, SeleniumBase, Botasaurus, rebrowser, Stagehand, Midscene and others). Playwright and Claude in Chrome send 0.5, browser-use presses without moving first, and a page with a single press isn't read, so this rule doesn't see those. The public data sets of people's mouse use don't record pressure.",
+      "sources": ["recorder", "runs"],
+      "collisions": "A browser that forwards a person's clicks through the DevTools protocol matches: remote browser isolation, or a person who controls a browser through it. A remote browser's cloud machine and setup, the DevTools-protocol leak and bindings, and the traces a site's own markup and scripts can leave don't count with this rule. Clicks that assistive tools make through Chrome's accessibility interface report 0 too (Chromium's source; not measured), but they don't move the pointer: they match only where a parked pointer sits exactly on the rounded centre of each element pressed, at 2 or more different spots. Safari reports 0 for every press, Firefox wasn't measured, and the touchpads of ChromeOS and of Android tablets in desktop mode weren't measured, so the rule reads only Chrome's engine on a Mac, Windows or Linux computer."
+    },
+    {
+      "id": "env.auto.whole-pixel-pointer", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "weak", "enabled": true, "family": "injected_pointer",
+      "title": "The pointer moves recorded on this page all landed on whole pixels, as a program's often do. This can be an AI tool working for a human or a script.",
+      "detail": "After the page reported a pixel ratio of 2 or more, it recorded at least 10 different pointer positions, all whole pixels. On such a screen, Chrome reports the positions of a mouse or trackpad in fractions of a pixel. Programs that move the pointer through the DevTools protocol usually use whole pixels. This sign alone doesn't change the result.",
+      "match": {"all": [
+        {"path": "env.uaData.platform", "in": ["macOS", "Windows", "Linux"]}, {"path": "env.uaData.mobile", "eq": false},
+        {"path": "pointer_input.dpr_min", "gte": 2}, {"path": "pointer_input.move_places", "gte": 10},
+        {"path": "pointer_input.fractional_move_places", "eq": 0}
+      ]},
+      "report": ["pointer_input.move_places", "pointer_input.dpr_min"],
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "AgentCake's recordings, 2026-11-13 to 2026-11-27, on screens with a pixel ratio of 2. People: all 9,006 pointer-move positions of 11 recorder sessions of a person in Chrome on a Mac with a trackpad have a fraction, on each of their pages, and so do all 1,225 of the same person's 2 sessions on the 0.6.0 test server. Whole pixels at 10 or more pointer positions of a page: automation made to move like a hand (Playwright with human-like curves 10 of 10 runs, Selenium with HumanCursor 10 of 10, Pydoll 3 of 15), Claude in Chrome driven through its MCP server (8 of 121 sessions; most of its pages have fewer than 10 positions), and the Codex in-app browser and Muse's Chrome extension on the test shop. The public data sets of people's mouse use record whole pixels from mouse events and no pixel ratio, so they can't be checked.",
+      "sources": ["recorder", "runs"],
+      "collisions": "Weak until people's own data covers more devices: only one person's trackpad on a Mac was measured. A mouse on a Mac, Windows or Linux screens at 200% (where a mouse moves in steps of half a pixel), assistive pointers that move in whole steps, and remote-control tools weren't measured, and any of them could give whole pixels. Firefox reports whole pixels for everyone, so the rule reads only Chrome's engine on a Mac, Windows or Linux computer."
     },
     {
       "id": "env.spoof.webdriver-getter-patched", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
@@ -625,16 +720,55 @@
       "collisions": "No person's browser declares the hosted engine. Forgeable like any declaration."
     },
     {
-      "id": "env.product.muse", "layer": "env", "kind": "product", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
+      "id": "env.product.muse", "layer": "env", "kind": "product", "half": "page", "scope": "page", "strength": "hard", "enabled": true, "form": "cloud_browser",
       "title": "The browser matches Muse's cloud browser.",
-      "detail": "The page has 1Password's credential accessors. The browser runs on Linux x86_64 with Chrome 139+ and SwiftShader.",
-      "match": {"path": "botscent.reasons", "contains": "muse.cloud-browser.password-manager"},
+      "detail": "The page has 1Password's credential accessors. The browser runs on Linux x86_64 with Chrome 139+ and SwiftShader. Its brand list doesn't include Google Chrome.",
+      "match": {"all": [
+        {"path": "botscent.reasons", "contains": "muse.cloud-browser.password-manager"},
+        {"path": "env.uaData.brands", "exists": true},
+        {"some": "env.uaData.brands", "where": {"path": "brand", "exists": true}},
+        {"not": {"some": "env.uaData.brands", "where": {"path": "brand", "eq": "Google Chrome"}}}
+      ]},
       "names": "muse",
-      "grade": "measured", "date": "2026-11-11",
-      "evidence": "tartini.ai 2026-11-11: botscent's page half named muse in 4 of 4 Muse visits (confirmed by the user). botscent 2026-10-03: Muse 21 of 21 documents, 0 of 82 human documents, 0 of 4 with 1Password.",
-      "sources": ["botscent:muse.cloud-browser.password-manager", "audit:sig-102", "audit:sig-032"],
+      "report": ["env.uaData.brands"],
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "tartini.ai 2026-11-11: botscent's page half named muse in 4 of 4 Muse visits (confirmed by the user). botscent 2026-10-03: Muse 21 of 21 documents, 0 of 82 human documents, 0 of 4 with 1Password. Test shop recordings 2026-11-26: every page of Muse's 20 runs, each with only the Chromium brand. Grok Bot's cloud computer runs 1Password too and reports Google Chrome: env.product.grok-bot-password-manager names it.",
+      "sources": ["botscent:muse.cloud-browser.password-manager", "audit:sig-102", "audit:sig-032", "runs"],
       "botscent": ["muse.cloud-browser.password-manager"],
-      "collisions": "A person matches only with 1Password, Linux and Chrome launched with --enable-unsafe-swiftshader (untested; rare): unless the timeline shows the agent acting and a hand-off, that session is Muse's (Agent). Another automation host running 1Password would be named muse."
+      "collisions": "A person matches only with 1Password, Linux and a Chromium build launched with --enable-unsafe-swiftshader (untested; rare): unless the timeline shows the agent acting and a hand-off, that session is Muse's (Agent). Another automation host running 1Password would be named muse, or grok-bot when its brand list includes Google Chrome. A page whose brand list is missing or names no brand matches env.cloud.password-manager instead, which names no product."
+    },
+    {
+      "id": "env.product.grok-bot-password-manager", "layer": "env", "kind": "product", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
+      "title": "The browser matches Grok Bot's cloud computer.",
+      "detail": "The page has 1Password's credential accessors. The browser runs Google Chrome 139+ on Linux x86_64 with SwiftShader.",
+      "match": {"all": [
+        {"path": "botscent.reasons", "contains": "muse.cloud-browser.password-manager"},
+        {"some": "env.uaData.brands", "where": {"path": "brand", "eq": "Google Chrome"}}
+      ]},
+      "names": "grok-bot",
+      "report": ["env.uaData.brands"],
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "Test shop recordings 2026-11-26 and 2026-11-27: every page of Grok Bot's 26 runs had botscent's Muse reason (1Password's credential accessors) and the Google Chrome brand, with or without its traffic through the person's own computer; no page of Muse's 20 runs had the Google Chrome brand. botscent lists the Google Chrome brand among Grok Bot's signs. tartini.ai 2026-11-26: the one Grok Bot visit had the same reason and no Chromium-only brand list.",
+      "sources": ["botscent:muse.cloud-browser.password-manager", "botscent:grok.cloud-computer.environment", "runs"],
+      "botscent": ["muse.cloud-browser.password-manager"],
+      "collisions": "Muse's cloud browser would be named grok-bot if it reported the Google Chrome brand. Another automation host running 1Password with Google Chrome would be named grok-bot. A person matches only with 1Password, Linux and Google Chrome launched with --enable-unsafe-swiftshader (untested; rare): unless the timeline shows Grok Bot acting and a hand-off, that session is Grok Bot's (Agent)."
+    },
+    {
+      "id": "env.cloud.password-manager", "layer": "env", "kind": "cloud_host", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
+      "title": "The browser matches Muse's or Grok Bot's cloud browser.",
+      "detail": "The page has 1Password's credential accessors. The browser runs on Linux x86_64 with Chrome 139+ and SwiftShader. Without a brand list, AgentCake names neither.",
+      "match": {"all": [
+        {"path": "botscent.reasons", "contains": "muse.cloud-browser.password-manager"},
+        {"any": [
+          {"path": "env.uaData.brands", "exists": false},
+          {"not": {"some": "env.uaData.brands", "where": {"path": "brand", "exists": true}}}
+        ]}
+      ]},
+      "grade": "inferred", "date": "2026-11-27",
+      "evidence": "The trace env.product.muse and env.product.grok-bot-password-manager share, on a page without a brand list (cake.js records none where the browser offers no userAgentData, as on a page served over plain HTTP) or with one that names no brand. It names no product: the brand list is what told Muse from Grok Bot in the test shop recordings of 2026-11-26 and 2026-11-27, where every page had one.",
+      "sources": ["botscent:muse.cloud-browser.password-manager", "runs"],
+      "botscent": ["muse.cloud-browser.password-manager"],
+      "collisions": "A person matches only with 1Password, Linux and Chrome launched with --enable-unsafe-swiftshader on a page without a brand list (untested; rare). Another automation host running 1Password matches too."
     },
     {
       "id": "env.product.grok-bot", "layer": "env", "kind": "product", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
@@ -642,11 +776,32 @@
       "detail": "The browser runs Chrome 139+ on Linux x86_64 and renders WebGL in software with SwiftShader. It also matches 5 of the 6 machine details of Grok Bot's cloud computer.",
       "match": {"path": "botscent.reasons", "contains": "grok.cloud-computer.environment"},
       "names": "grok-bot",
-      "grade": "project-claim", "date": "2026-10-04",
-      "evidence": "botscent: Grok Bot 67 of 67 documents with all six signs (28 September to 3 October), 0 of 90 human documents, 0 of 210 other agents' documents. Not measured by us yet.",
-      "sources": ["botscent:grok.cloud-computer.environment", "audit:sig-103", "audit:sig-030", "audit:sig-031", "audit:sig-104"],
+      "grade": "project-claim", "date": "2026-11-27",
+      "evidence": "botscent: Grok Bot 67 of 67 documents with all six signs (28 September to 3 October), 0 of 90 human documents, 0 of 210 other agents' documents. Test shop recordings 2026-11-26 and 2026-11-27: 0 of Grok Bot's 26 runs (a 1920x1200 screen, neither Droid Sans nor Cambria); env.product.grok-bot-password-manager named them.",
+      "sources": ["botscent:grok.cloud-computer.environment", "audit:sig-103", "audit:sig-030", "audit:sig-031", "audit:sig-104", "runs"],
       "botscent": ["grok.cloud-computer.environment"],
       "collisions": "A person working inside Grok Bot's own computer is named grok-bot by design; unless the timeline shows Grok Bot acting and a hand-off, the session is Grok Bot's (Agent). A stock Ubuntu cloud desktop holds 3 of the 6 signs and no SwiftShader. Another product on the same machine image would be named grok-bot."
+    },
+    {
+      "id": "env.product.grok-bot-computer", "layer": "env", "kind": "product", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
+      "title": "The browser matches Grok Bot's cloud computer in AgentCake's own recordings.",
+      "detail": "The browser runs on Linux x86_64 with Chrome 139+ and SwiftShader's Subzero renderer. Its brand list includes Google Chrome. Its screen is 1920 x 1200, and it reports 6 processor cores and 16 GB of memory.",
+      "match": {"all": [
+        {"path": "env.platform", "eq": "Linux x86_64"},
+        {"path": "env.userAgent", "number": "\\bChrome/([0-9]+)", "gte": 139},
+        {"path": "env.webgl.renderer", "regex": "SwiftShader Device \\(Subzero\\)"},
+        {"some": "env.uaData.brands", "where": {"path": "brand", "eq": "Google Chrome"}},
+        {"path": "env.screen.w", "eq": 1920},
+        {"path": "env.screen.h", "eq": 1200},
+        {"path": "env.hardwareConcurrency", "eq": 6},
+        {"path": "env.deviceMemory", "eq": 16}
+      ]},
+      "names": "grok-bot",
+      "report": ["env.webgl.renderer", "env.screen"],
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "Test shop recordings 2026-11-26 and 2026-11-27: Grok Bot's 26 runs (2 sessions, Chrome 156, languages en-US, en-GB, en), all with 1Password's accessors; judged again with botscent's record taken out, the rule still names all 26. The 6 cores and 16 GB are common (Muse's cloud browser and many people's computers report them too): they only narrow the match. None of AgentCake's other sessions: 480 from sites (Muse's cloud browser among them: 1920 x 1080, SwiftShader's LLVM renderer, no Google Chrome brand), 9,036 demo sessions, 399 recorder sessions (people, and 11 other agent products) or 684 self-collected agent runs. botscent's Grok Bot rule (env.product.grok-bot) describes the computer of September and October (another screen and fonts) and matched none of these runs. Without 1Password the brand rules name nobody: this rule names Grok Bot then.",
+      "sources": ["runs"],
+      "collisions": "A person on Linux whose Chrome 139+ draws with SwiftShader's Subzero renderer (no GPU, or --enable-unsafe-swiftshader) on a 1920 x 1200 screen, reports the Google Chrome brand, 6 cores and 16 GB would be named Grok Bot and judged an agent: none in AgentCake's data, which holds few people on Linux. When Grok Bot's computer changes its screen, renderer, brand list, cores or memory, this rule misses it (the 1Password rules may still name it); a miss never names a person."
     },
     {
       "id": "env.product.instinct", "layer": "env", "kind": "product", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
@@ -715,7 +870,7 @@
       "collisions": "Another extension that draws a clickable mark at the same spots from an attribute-less display: contents host (none known; untested). The recorder's check also counts the tab pill, which shows while the tab is shared with Claude and the agent is idle."
     },
     {
-      "id": "env.cloud.linux-swiftshader", "layer": "env", "kind": "cloud_host", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
+      "id": "env.cloud.linux-swiftshader", "layer": "env", "kind": "cloud_host", "half": "page", "scope": "page", "strength": "soft", "enabled": true, "family": "software_or_chromium",
       "title": "The browser shows signs of running on a cloud machine.",
       "detail": "The browser reports that it's Chrome 139+ on Linux x86_64. It uses SwiftShader, a software renderer, to draw WebGL graphics.",
       "match": {"all": [
@@ -727,7 +882,7 @@
       "grade": "source", "date": "2026-10-04",
       "evidence": "botscent's cloud-host clauses (isCloudHost, isSoftwareRenderer), shared by Muse and Grok Bot: Chrome 139+ no longer falls back to SwiftShader without a flag. Not measured on our own cloud runs yet.",
       "sources": ["botscent:src/page/rules.ts isCloudHost", "rebrowser:headless", "audit:sig-027", "audit:sig-028"],
-      "collisions": "A person on Linux whose Chrome runs with --enable-unsafe-swiftshader, or headless Chrome on a Linux CI machine (an automated browser anyway)."
+      "collisions": "A person on Linux whose Chrome runs with --enable-unsafe-swiftshader, or headless Chrome on a Linux CI machine (an automated browser anyway). In the software_or_chromium family, it counts only with agent behaviour or a trace outside the family other than the DevTools-protocol leak: a person's virtual machine without a GPU stays Human. So does a cloud browser or a DevTools-driven Chromium that leaves nothing else but the DevTools-protocol leak, when its actions read as human (Not sure with too few of them): Muse's cloud browser, should it drop 1Password (20 of its 20 test-shop runs, judged with botscent's record taken out)."
     },
     {
       "id": "env.cloud.linux-mesa-software", "layer": "env", "kind": "cloud_host", "half": "page", "scope": "page", "strength": "weak", "enabled": true,
@@ -767,6 +922,25 @@
       "evidence": "Lab 2026-11-11: Claude in Chrome 1.0.106 added it to 13 of 13 pages the DOM watch covered (4 of 4 sessions); 0 of the Playwright pages; a script-added plain <div> (display block, motest-01) does not match.",
       "sources": ["audit:sig-045", "lab"],
       "collisions": "Other extensions that draw into a closed shadow root the same way are untested (no human control with other extensions yet). It says an extension drew on this page, not that it was acting at a given moment."
+    },
+    {
+      "id": "env.ext.muse-overlay-host", "layer": "env", "kind": "extension", "half": "page", "scope": "page", "strength": "weak", "enabled": true, "form": "extension",
+      "title": "The page has an overlay like the one Muse's Chrome extension adds.",
+      "detail": "An element with a two-part uppercase name (five letters, a dash, six letters) and only the popover and style attributes was added under <html>. In AgentCake's own recordings, Muse's Chrome extension added one when it started to act, with a new name each time.",
+      "match": {"some": "dom_add", "where": {"all": [
+        {"path": "parent", "eq": "html"},
+        {"path": "tag", "regex": "^[A-Z]{5}-[A-Z]{6}$"},
+        {"path": "nattr", "eq": 2},
+        {"some": "attrs", "where": {"eq": "popover"}},
+        {"some": "attrs", "where": {"eq": "style"}},
+        {"path": "open_shadow", "eq": 0},
+        {"path": "disp", "eq": "block"}
+      ]}},
+      "suggests": "muse",
+      "grade": "measured", "date": "2026-11-27",
+      "evidence": "Test shop recordings 2026-11-26: Muse's Chrome extension added it on the first page it acted on in 3 of 3 runs, when Chrome's debugging bar appeared; its tag was new each time. It resets about 285 styles to initial and lies over the whole page (fixed, z-index 2147483647, pointer-events none), which the rule can't read. None in AgentCake's other sessions: 479 from sites (people's visits among them), 9,036 demo sessions, 326 PostHog recordings of people's visits, 399 recorder sessions (people, and 11 other agent products' browsers and extensions) or 684 self-collected agent runs. No public detector describes it: the trace is AgentCake's own.",
+      "sources": ["runs"],
+      "collisions": "A page's own script or another extension that adds an element of the same shape would match: none did in the data above. Weak, so it never makes an agent, and ranked below every other name: it only names an agent the other layers found and nothing else names. Muse's extension may change the element."
     },
     {
       "id": "env.ext.viewport-shrink", "layer": "env", "kind": "extension", "half": "page", "scope": "session", "strength": "weak", "enabled": true,

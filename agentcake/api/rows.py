@@ -4,17 +4,23 @@ dashboard's latest Agent sessions and the summary at the top of a session's page
 A session is a visit and its tabs (tabs.py); visits.py's docstring says what a row holds. A session of one tab is the
 row its tab session always was, key for key. A session of more than one tab is read over all of them: its length runs
 from the first recorded event of any tab to the latest end of any (tabs.clock), its pages and its actions are all its
-tabs', each tab's actions told by the tab's own verdict (actions.taken), and instead of segments it has tabs, one for
-each tab in the order it opened, with who acted when in it on the session's clock (the row draws a line per tab). Its
-agent is named by its tabs whose own verdict is the session's (an Agent session's agent tabs, a Script bot session's
-bots): the first named one, else Unnamed; agents lists them all, named ones first in the order of their tabs, when there
-are more than one.
+tabs', each tab's actions told by the tab's own verdict (actions.taken), and instead of segments it has tabs: each tab
+session in the order it opened, with its tab's number and who acted when in it on the session's clock (the row draws
+them on one line and counts its tabs by number: a tab recorded in two parts, with the visit's other tabs quiet between
+them, is two stretches, so the row shortens the quiet time between them as the session page does). Its agent is named
+by its tabs whose own verdict is the session's (an Agent session's agent tabs, a Script bot session's bots): the first
+named one, else the first of the others; agent_label says what the pages call it (visits.called_of: the name, or what
+the evidence shows: "Unnamed · Automated browser", "OpenAI") and agent_category, without a name, the kind of agent the
+evidence shows; agent_operator and agent_form are the label's other parts (visits.session_agent_fields), so the pages
+never take a label apart. agents lists them all, each with its label, category, operator and form, named ones first
+in the order of their tabs, when there are more than one.
 
     summaries(con, rows, now, zone) -> [SessionSummary]   rows: visits.Row of each session, in their order
     runs(con, ids) -> {tab session id: [(t_start, t_end, actor)]}   the stored segments of tab sessions, oldest first
-    names(parts, verdict) -> [(name, certainty)]          the agents a session's tabs name: named ones first, in the
-                                                          order of their tabs, then None (Unnamed) if one is unnamed
-    tracks(parts, stored, epoch, length) -> [TabTrack]    each tab's stretch and runs, on the session's clock
+    names(parts, verdict) -> [(Called, certainty)]        the agents a session's tabs name, one per label: named ones
+                                                          first, in the order of their tabs, then the unnamed ones
+    tracks(parts, stored, epoch, length) -> [TabTrack]    each tab session's stretch, tab and runs, on the session's
+                                                          clock
 """
 from agentcake.api import periods, tabs, visits
 
@@ -33,9 +39,10 @@ def summaries(con, rows, now, zone):
         taken = [action for part in listed
                  for action in actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []))]
         named = names(listed, row.verdict)
-        agent, certainty = named[0] if named else (None, None)
+        lead, certainty = named[0] if named else (None, None)
         summary = {"id": row.id, "verdict": row.verdict, "evidence": row.evidence, "agent_turns": row.turns,
-                   "agent": agent, "certainty": certainty, "when": periods.when(row.start_ms, now, zone),
+                   **visits.session_agent_fields(lead), "certainty": certainty,
+                   "when": periods.when(row.start_ms, now, zone),
                    "duration_ms": length,
                    "pages": sum(visits.page_count(pages.get(part.id, {})) for part in listed),
                    "share": actions.share(taken)}
@@ -46,35 +53,32 @@ def summaries(con, rows, now, zone):
         if len(listed) > 1:
             summary["tabs"] = tracks(listed, stored, epoch, length)
         if len(named) > 1:
-            summary["agents"] = [{"name": name, "certainty": sure} for name, sure in named]
+            summary["agents"] = [{**visits.agent_fields(called), "certainty": sure} for called, sure in named]
         out.append(summary)
     return out
 
 
 def names(listed, verdict):
-    """The agents the parts name (see the module docstring); a name read verified in any of its tabs is verified."""
+    """The agents the parts name (see the module docstring), one per label; a name read verified in any of its tabs is
+    verified."""
     found = {}
     for part in listed:
         if part.verdict == verdict and verdict in visits.NAMED_VERDICTS:
-            name = visits.agent_of(part.verdict, part.detail)
+            called = visits.called_of(part.verdict, part.detail)
             sure = visits.certainty_of(part.verdict, part.detail)
-            if name not in found or sure == VERIFIED:
-                found[name] = sure
-    named = [(name, sure) for name, sure in found.items() if name is not None]
-    return named + ([(None, None)] if None in found else [])
+            if called.label not in found or sure == VERIFIED:
+                found[called.label] = (called, sure)
+    told = list(found.values())
+    return [one for one in told if one[0].name is not None] + [one for one in told if one[0].name is None]
 
 
 def tracks(listed, stored, epoch, length):
-    """[{"start_ms", "end_ms", "segments"}]: each tab, Tab 1 first, from its first part's first recorded event to its
-    last part's end, with the runs of all its parts, on the session's clock (0 … length)."""
-    out = {}
-    for part in listed:
-        start = int(min(max(0, part.epoch - epoch), length))
-        end = int(min(length, tabs.end_of(part) - epoch))
-        track = out.setdefault(part.tab, {"start_ms": start, "end_ms": end, "segments": []})
-        track["start_ms"], track["end_ms"] = min(track["start_ms"], start), max(track["end_ms"], end)
-        track["segments"] += visits.relative(stored.get(part.id, []), epoch, length)
-    return [out[number] for number in sorted(out)]
+    """[{"tab", "start_ms", "end_ms", "segments"}]: each tab session in the order it opened (a tab recorded in two parts
+    is two, with one tab number, as the session page's tabs are), from its first recorded event to its end, with its
+    runs, on the session's clock (0 … length)."""
+    return [{"tab": part.tab, "start_ms": int(min(max(0, part.epoch - epoch), length)),
+             "end_ms": int(min(length, tabs.end_of(part) - epoch)),
+             "segments": visits.relative(stored.get(part.id, []), epoch, length)} for part in listed]
 
 
 def runs(con, ids):

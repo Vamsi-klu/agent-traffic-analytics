@@ -29,9 +29,16 @@ const badgeVariants = cva(
         // neutral tag: agent names, sources, "off by default"
         tag: "rounded-md border-border bg-card text-muted-foreground font-bold minimal:rounded-full minimal:text-foreground minimal:font-medium",
       },
+      size: {
+        default: "",
+        // words that may be longer than the line, as a filter's value: it shrinks with its row and wraps (breaking a
+        // long word only where it must), at the small radius in both styles so no corner cuts a letter off
+        wrap: "h-auto min-h-6 min-w-0 shrink whitespace-normal wrap-break-word text-left rounded-md minimal:rounded-md",
+      },
     },
     defaultVariants: {
       variant: "default",
+      size: "default",
     },
   }
 )
@@ -39,6 +46,7 @@ const badgeVariants = cva(
 function Badge({
   className,
   variant = "default",
+  size = "default",
   asChild = false,
   ...props
 }: React.ComponentProps<"span"> &
@@ -49,7 +57,7 @@ function Badge({
     <Comp
       data-slot="badge"
       data-variant={variant}
-      className={cn(badgeVariants({ variant }), className)}
+      className={cn(badgeVariants({ variant, size }), className)}
       {...props}
     />
   )

@@ -2,7 +2,7 @@
 // (agentcake/api/replay.py): one session's page. Part of the /api contract of ./types.ts, which re-exports these types
 // (kept apart so each file stays one job).
 import type { Attribution } from "./place-types"
-import type { Actor, AgentTurns, Certainty, Evidence, Handoff, Segment, SessionSummary, Timeline, Verdict } from "./types"
+import type { Actor, AgentCategory, AgentForm, AgentTurns, Certainty, Evidence, Handoff, Segment, SessionSummary, Timeline, Verdict } from "./types"
 
 // ---------------------------------------------------------------- GET /api/session/<id>
 
@@ -112,6 +112,10 @@ export type SessionTab = {
   evidence: Evidence | null
   agent_turns: AgentTurns | null
   agent: string | null
+  agent_label: string | null
+  agent_category: AgentCategory | null
+  agent_operator: string | null
+  agent_form: AgentForm | null
   certainty: Certainty | null
   percent: number | null
   /** Its own "Why this classification": the summary and the four layers, on the session's clock. */
@@ -162,11 +166,14 @@ export type SessionDetail = {
 /** An rrweb event as recorded (timestamp in epoch milliseconds); the player reads the rest. */
 export type ReplayEvent = { type: number; timestamp: number; data: Record<string, unknown> }
 export type ReplayChunk = { chunk: number; start_ms: number; end_ms: number; events: ReplayEvent[] }
-/** The fields replay uses from POST /api/delete to confirm removal and spot cleanup failures. */
+/** The fields the replay page and the settings page use from POST /api/delete to confirm removal and spot what is left. */
 export type DeleteCleanup = { error: string | null; log_cleared: boolean }
 export type SessionDeletion = {
   sessions: { found: boolean }[]
   database: DeleteCleanup
-  backups: (DeleteCleanup & { rows: number })[]
+  /** cleaned: false when a backup kept its rows (its error says why); running the deletion again cleans it. */
+  backups: (DeleteCleanup & { rows: number; cleaned?: boolean })[]
   log_lines: number
+  /** Why cake.log could not be rewritten: it still names what was deleted until the deletion runs again. */
+  log_error?: string | null
 }

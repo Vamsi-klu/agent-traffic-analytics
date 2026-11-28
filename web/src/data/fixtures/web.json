@@ -183,6 +183,10 @@
   "agents": [
     {
       "name": "Claude in Chrome",
+      "label": "Claude in Chrome",
+      "category": null,
+      "operator": null,
+      "form": null,
       "sessions": 17,
       "visitors": 5,
       "page_views": 70,
@@ -191,6 +195,10 @@
     },
     {
       "name": null,
+      "label": "Unnamed · Automated browser",
+      "category": "automated",
+      "operator": null,
+      "form": "automated",
       "sessions": 9,
       "visitors": 2,
       "page_views": 21,
@@ -199,6 +207,10 @@
     },
     {
       "name": "Muse",
+      "label": "Muse · Cloud browser",
+      "category": null,
+      "operator": null,
+      "form": "cloud_browser",
       "sessions": 7,
       "visitors": 3,
       "page_views": 42,
@@ -207,6 +219,10 @@
     },
     {
       "name": "ChatGPT",
+      "label": "ChatGPT",
+      "category": null,
+      "operator": null,
+      "form": null,
       "sessions": 6,
       "visitors": 4,
       "page_views": 33,
@@ -215,6 +231,10 @@
     },
     {
       "name": "Grok Bot",
+      "label": "Grok Bot",
+      "category": null,
+      "operator": null,
+      "form": null,
       "sessions": 5,
       "visitors": 1,
       "page_views": 12,
@@ -223,6 +243,10 @@
     },
     {
       "name": "Codex in-app browser",
+      "label": "Codex in-app browser",
+      "category": null,
+      "operator": null,
+      "form": null,
       "sessions": 3,
       "visitors": null,
       "page_views": 36,

@@ -116,20 +116,28 @@ def report(result, dry_run=False):
     if reclaim:
         print(text("delete_reclaim", deleted=reclaim["deleted"], compacted=reclaim["compacted"],
                    bytes=reclaim["freed_bytes"]))
-    return 0 if found and not _traces_left(result) else 1
+    left = _traces_left(result)  # said even when nothing was found here: a run again finds nothing and still may fail
+    return 0 if found and not left else 1
 
 
 def _traces_left(result):
-    """True (and why, printed) when the database or a backup could not be rewritten or its log emptied."""
+    """True (and why, printed) when a backup could not be cleaned, the database or a backup could not be rewritten or
+    its write-ahead log emptied, or cake.log could not be rewritten."""
     left = False
     for name, outcome in [(paths.tilde(paths.db_file()), result.get("database"))] + \
                          [(backup["file"], backup) for backup in result["backups"]]:
-        if outcome and outcome.get("error"):
+        if outcome and outcome.get("cleaned") is False:
+            print(text("delete_backup_failed", file=name, error=outcome["error"]))
+            left = True
+        elif outcome and outcome.get("error"):
             print(text("delete_not_rewritten", file=name, error=outcome["error"]))
             left = True
         elif outcome and not outcome.get("log_cleared", True):
             print(text("delete_wal_busy", file=name))
             left = True
+    if result.get("log_error"):
+        print(text("delete_log_failed", log=paths.tilde(paths.log_file()), error=result["log_error"]))
+        left = True
     return left
 
 

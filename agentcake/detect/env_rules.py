@@ -34,7 +34,7 @@ RULES_FILE = os.path.join(paths.PACKAGE_DIR, "data", "env_rules.json")
 SCOPES = ("page", "landing", "session")
 _REQUIRED = ("id", "layer", "kind", "half", "scope", "strength", "enabled", "title", "match", "grade", "date",
              "evidence", "sources", "collisions")
-_OPTIONAL = ("botscent", "names", "suggests", "report", "detail", "setting", "family")
+_OPTIONAL = ("botscent", "names", "suggests", "report", "detail", "setting", "family", "form")
 
 
 class EnvRulesError(ValueError):
@@ -64,6 +64,9 @@ class Rule:
     detail: str | None = None  # what was seen, in technical words: the reason's second line
     setting: str | None = None  # the page-script setting this rule waits for (see evaluate)
     family: str | None = None  # the rules that are one kind of evidence with this one (the legend's families)
+    # the form of the product a rule names or suggests, for a product that comes in more than one (attribute.py's
+    # categories: cloud_browser, extension): the pages write it after the name (judging.en.json names.forms)
+    form: str | None = None
 
 
 @dataclass(frozen=True)

@@ -27,9 +27,13 @@ from agentcake.api import answers, session as session_api  # noqa: E402
 from agentcake.detect import model, verdict_text  # noqa: E402
 
 AGENT_ONLY, HUMAN_AGENT = "agent_only", "human_agent"  # data/api.json's agent_turns
-# cake.js's botscent record in Muse's own cloud browser: what env.product.muse matches
+# cake.js's botscent record in Muse's own cloud browser, and its env record's brand list (only Chromium, no Google
+# Chrome): what env.product.muse matches
 IN_MUSE = {"ty": "botscent", "why": "start", "type": "agent", "agent": None,
            "reasons": ["muse.cloud-browser.password-manager"], "ver": "1.2.0"}
+MUSE_ENV = {"ty": "env", "env": {"uaData": {"brands": [{"brand": "Chromium", "version": "157"},
+                                                       {"brand": "Not-A.Brand", "version": "99"}],
+                                            "platform": "Linux", "mobile": False}}}
 
 
 def disagreements(body):
@@ -112,7 +116,7 @@ class HumanAndAgentAgree(OpenedCase):
         """Muse's page rule and a human's eight clicks: the page once said Human + agent with no agent turn and no
         hand-off on its timeline."""
         batch = visit_batch(0, T0, clicks(8, T0), ua=verdict_cases.CHROME_LINUX)
-        batch["x"].append(dict(IN_MUSE, t=T0 + 5))
+        batch["x"] += [dict(MUSE_ENV, t=T0 + 3), dict(IN_MUSE, t=T0 + 5)]
         self.post(batch, T0)
         body = Client().get(f"/api/session/{SID}").body
         self.assertEqual(contract_problems(body, "session"), [])

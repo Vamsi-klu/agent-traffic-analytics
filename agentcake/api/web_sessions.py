@@ -43,7 +43,7 @@ def _load(con, scope):
         listed = tabs_of[session["id"]]
         session["page_views"] = sum(tab.views for tab in listed)
         session["person"] = session["person"] or next((tab.person for tab in listed if tab.person), None)
-        session["agents"] = [name for name, _ in rows.names(listed, session["verdict"])]
+        session["agents"] = [called for called, _ in rows.names(listed, session["verdict"])]
         times = [(tab.id, tab.first_t, tab.last_t, tab.hidden_ms, tab.hidden_since) for tab in listed]
         session["time"] = web_time.session_active(con, times)
     return sessions

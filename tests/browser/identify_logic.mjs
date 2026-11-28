@@ -27,8 +27,24 @@ function fakeStorage(items = {}, refuse = false) {
   }
 }
 
+const hashing = new Set() // the digests the parts asked for that have not finished yet
+/** Node's WebCrypto as window.crypto, each digest kept in `hashing` until it is done, so that settle() can wait for it. */
+const tracked = {
+  subtle: {
+    digest(...args) {
+      const made = webcrypto.subtle.digest(...args)
+      const done = () => hashing.delete(made)
+      hashing.add(made)
+      made.then(done, done)
+      return made
+    }
+  },
+  getRandomValues: (array) => webcrypto.getRandomValues(array),
+  randomUUID: () => webcrypto.randomUUID()
+}
+
 /** The three parts, with stand-ins; stored: what localStorage holds before; crypto: what window.crypto is. */
-function make({ stored = {}, crypto = webcrypto, refuse = false } = {}) {
+function make({ stored = {}, crypto = tracked, refuse = false } = {}) {
   const storage = fakeStorage(stored, refuse)
   const log = []
   let ids = 0
@@ -58,7 +74,14 @@ function make({ stored = {}, crypto = webcrypto, refuse = false } = {}) {
 }
 
 const entry = (storage) => JSON.parse(storage.map.get(CFG.storage.visitor) || 'null')
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+/** Wait until every hash being made is done and what waits for it has run (its .then() chain), however busy the machine:
+ *  a fixed 20 ms was too short at a load of 100, when the first hash was read before it was there. */
+async function settle() {
+  do {
+    await Promise.allSettled([...hashing])
+    await new Promise((resolve) => setTimeout(resolve, 0)) // a task turn: every promise reaction queued so far runs first
+  } while (hashing.size)
+}
 const cases = {}
 
 { // the same id gives the same hash, kept with the visitor id and put into the header once

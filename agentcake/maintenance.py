@@ -10,8 +10,10 @@ recompress_quiet_ms (sessions.end_ms, open windows). Chunks dropped to free spac
 space back at the next round, by day as well (space.reclaim_if_due): on a server that is never quiet at night
 the bytes would otherwise never come back.
 
-Each round also places in visits, for visit_upgrade_round_ms at most, the tab sessions an AgentCake older than 0.6.2
-recorded (visit_upgrade.py: after a backup, until none is left), gives the sessions that went quiet their final
+As soon as it starts, before its first round, it places in visits all the tab sessions an AgentCake older than 0.6.2
+recorded (visit_upgrade.py: after a backup), so that the dashboard's counts are right at once instead of after rounds
+of a few seconds every maintenance_tick_ms; each round places, for visit_upgrade_round_ms at most, any that are left
+(after a failed backup, or what an older AgentCake added since), gives the sessions that went quiet their final
 verdict (judging.tick: judge_quiet_s) and, with what is left of its limit, judges anew the sessions an older judge
 judged (after an upgrade, a few each round).
 
@@ -127,10 +129,16 @@ class Upkeep:
 
 
 def start(cfg=SETTINGS):
-    """Run Upkeep rounds every maintenance_tick_ms in a daemon thread (it ends with the process)."""
+    """Run Upkeep rounds every maintenance_tick_ms in a daemon thread (it ends with the process), after placing at
+    once every tab session an older AgentCake recorded (visit_upgrade.step with no deadline: each batch is one
+    transaction, so collect goes on in between). Returns the Event that stops it."""
     upkeep, stop = Upkeep(cfg), threading.Event()
 
     def loop():
+        try:
+            visit_upgrade.step(clock_ms(), deadline=None)
+        except Exception:  # the rounds try again; the other upkeep must not wait for it
+            traceback.print_exc()
         while not stop.wait(timedelta(milliseconds=cfg["maintenance_tick_ms"]) / timedelta(seconds=1)):
             try:
                 upkeep.tick(clock_ms())

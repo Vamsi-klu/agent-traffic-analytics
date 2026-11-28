@@ -24,7 +24,7 @@ export function StyleMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" aria-label={`${WORDS.style}: ${WORDS.styles[style]}`}>
-          <Palette aria-hidden /><span className="max-sm:sr-only">{WORDS.style}</span><ChevronDown aria-hidden className="max-sm:hidden" />
+          <Palette aria-hidden /><span className="max-lg:sr-only">{WORDS.style}</span><ChevronDown aria-hidden className="max-lg:hidden" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">

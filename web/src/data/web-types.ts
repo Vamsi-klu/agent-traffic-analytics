@@ -1,7 +1,7 @@
 // The JSON of GET /api/web (agentcake/api/web.py): visitors and the dashboard's Sources, Devices and Geography tables.
 // Part of the /api contract of ./types.ts, which re-exports these types (kept apart so each file stays one job).
 import type { Places } from "./place-types"
-import type { DateRange } from "./types"
+import type { AgentCategory, AgentForm, DateRange } from "./types"
 
 export type WebQuery = { range?: DateRange }
 /** The tables' dimensions, as PostHog's web analytics breaks a table down. */
@@ -22,8 +22,9 @@ export type WebTable = { dimension: WebDimension; rows: WebRow[] }[]
 /** The sessions of one verdict that began in an interval: how many, their visitor ids (0 without sessions, null when
  *  none has one), page views, average active time (ms; null without a time) and pages per session (null without). */
 export type TrendNumbers = { sessions: number; visitors: number | null; page_views: number; active_ms: number | null; pages_per_session: number | null }
-/** One agent's Agent sessions in the range, counted as TrendNumbers are (name null: the ones no name fits, Unnamed). */
-export type AgentNumbers = TrendNumbers & { name: string | null }
+/** One agent's Agent sessions in the range by what the pages call it, counted as TrendNumbers are (name null and its
+ *  category for the ones no name fits). */
+export type AgentNumbers = TrendNumbers & { name: string | null; label: string; category: AgentCategory | null; operator: string | null; form: AgentForm | null }
 export type TrendInterval = "hour" | "day"
 /** Which points the time axis names: every Nth from the first, or each month's first day and the first point. */
 export type TrendEvery = number | "month"

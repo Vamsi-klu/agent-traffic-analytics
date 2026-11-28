@@ -51,8 +51,15 @@ export type SessionSummary = {
   /** Set for Agent sessions, null otherwise. */
   agent_turns: AgentTurns | null
   /** The agent's product or automation tool name (Claude in Chrome, ChatGPT, Playwright…), or the program's name for a
-   *  bot; null when no name fits an agent (the pages say Unnamed) and for sessions without an agent. */
+   *  bot; null when no name fits an agent and for sessions without an agent. The agent filter picks its label. */
   agent: string | null
+  /** What the pages call the agent or bot (AgentLabel); null without one. */
+  agent_label: string | null
+  /** Without a name, the kind of agent the evidence shows; null otherwise. */
+  agent_category: AgentCategory | null
+  /** The label's other parts (AgentName's operator and form): the pages read them, never the label's words. */
+  agent_operator: string | null
+  agent_form: AgentForm | null
   /** How sure the name is; null without a name. */
   certainty: Certainty | null
   /** When it started, formatted by the server ("Today 09:12"). */
@@ -67,19 +74,36 @@ export type SessionSummary = {
   segments?: Segment[]
   /** Set only on a session an earlier AgentCake's demo shop recorded (until 0.4.0), not the website: its row says so. */
   demo_shop?: true
-  /** Set only on a session with more than one tab (a visit's tabs share one session, as PostHog's do): each tab in the
-   *  order it opened, Tab 1 first, with who acted when in it on the session's clock; the row draws a line per tab. A
-   *  session with one tab has none, and is listed as it always was. */
+  /** Set only on a session with more than one tab session (a visit's tabs share one session, as PostHog's do): each tab
+   *  session in the order it opened, with its tab's number and who acted when in it on the session's clock (a tab
+   *  recorded in two parts is two, as the session page's tabs are); the row draws them on one line. A session with one
+   *  tab has none, and is listed as it always was. */
   tabs?: TabTrack[]
-  /** Set only when its tabs name more than one agent: every agent that acted, named ones first in the order of their
-   *  tabs, then Unnamed (agent and certainty are the first's). */
+  /** Set only when its tabs name more than one agent: every agent that acted, one per label, named ones first in the
+   *  order of their tabs (agent, agent_label, agent_category and certainty are the first's). */
   agents?: AgentName[]
 }
 
-/** One tab of a session on its list row: when its recording runs and who acted when, on the session's clock. */
-export type TabTrack = { start_ms: number; end_ms: number; segments: Segment[] }
-/** An agent's name and how sure it is; name null: an agent no name fits (Unnamed). */
-export type AgentName = { name: string | null; certainty: Certainty | null }
+/** One tab session of a session on its list row: its tab, when its recording runs and who acted when, on the session's
+ *  clock. */
+export type TabTrack = { tab: number; start_ms: number; end_ms: number; segments: Segment[] }
+/** An agent: its name (null: no name fits), what the pages call it, its kind without a name, the label's other parts
+ *  (operator, form) and how sure the name is. */
+export type AgentName = {
+  name: string | null; label: string; category: AgentCategory | null; operator: string | null; form: AgentForm | null
+  certainty: Certainty | null
+}
+/** What the pages call an agent or a bot: its name, with its form after it for a product that comes in more than one
+ *  ("Muse · Cloud browser"); for an agent no name fits, what the evidence shows: the operator of the agent range the
+ *  visit came from ("OpenAI", "OpenAI · Cloud browser"), else Unnamed, followed by what the evidence shows when it shows
+ *  one ("Unnamed · Automated browser", "Unnamed"). The API builds it from parts it gives beside it: the name, the
+ *  operator and the form (agentcake/detect/verdict_text.py agent_parts); the pages show it and read the parts. */
+export type AgentLabel = string
+/** What a label writes after its name, its operator or Unnamed (judging.en.json names.kinds). */
+export type AgentForm = "automated" | "cloud_browser" | "extension"
+/** Without a name, the kind of agent the evidence shows (agentcake/detect/attribute.py): an operator's agent range, an
+ *  automated browser, a cloud browser, a browser extension, or nothing but behaviour (local_agent). */
+export type AgentCategory = "automated" | "cloud_browser" | "extension" | "infrastructure" | "local_agent"
 
 /** Groups of sessions: the filters of the session list and their counts. all = human + agent + bot; agent splits into
  *  agent_only + human_agent (by agent_turns); thin counts the Human sessions on thin evidence. */
@@ -89,9 +113,12 @@ export type SessionCounts = Record<SessionGroup, number>
 // ---------------------------------------------------------------- GET /api/overview?range=
 
 export type OverviewQuery = { range?: DateRange }
-/** Sessions per agent name, Human + agent sessions included; name null: the agents no product name fits (Unnamed);
- *  bots never appear here. */
-export type AgentCount = { name: string | null; sessions: number }
+/** Sessions per agent as the pages call it (label), Human + agent sessions included; name null and its category for
+ *  the agents no product name fits; bots never appear here. */
+export type AgentCount = {
+  name: string | null; label: string; category: AgentCategory | null; operator: string | null; form: AgentForm | null
+  sessions: number
+}
 /** Page views divided by sessions: of all sessions and of each verdict's; null for a group with no session in the range. */
 export type PagesPerSession = { all: number | null; human: number | null; agent: number | null; bot: number | null }
 
@@ -120,6 +147,23 @@ export type Overview = {
   coverage: Coverage
   /** On a server, whether the IP address AgentCake reads is a CDN's own: the dashboard warns while it is. */
   address_check: AddressCheck
+  /** After an upgrade from a version before 0.6.2, while it joins that version's tab sessions across tabs; else null. */
+  visit_upgrade: VisitUpgrade | null
+}
+
+/** After an upgrade from a version before 0.6.2, AgentCake joins the tab sessions that version recorded into sessions
+ *  across tabs (agentcake/visit_upgrade.py); until it has, each counts as a session of its own, so the counts change as
+ *  it goes. It starts as soon as AgentCake does, after a backup of the database. */
+export type VisitUpgrade = {
+  /** Tab sessions not joined yet. */
+  pending_tabs: number
+  /** Those it had to join when it began: joined so far, total_tabs - pending_tabs. */
+  total_tabs: number
+  /** null while it joins them; "space": the disk has too little room for the backup it makes first (needed_bytes);
+   *  "backup": the backup failed for another reason, which its log says. Both are tried again every 30 seconds. */
+  waiting: "space" | "backup" | null
+  /** What the backup needs (the database's size times 1.1) while waiting is "space"; else null. */
+  needed_bytes: number | null
 }
 
 /** The settings page's disk numbers in one place (Settings.storage, budget_mb, auto_free): the dashboard warns from
@@ -135,8 +179,9 @@ export type Storage = {
 // ---------------------------------------------------------------- GET /api/sessions?verdict=&turns=&evidence=&agent=&range=&dimension=&key=&path=&cursor=
 
 /** verdict: one verdict; turns: an Agent session's split (keeps only Agent sessions); evidence: thin keeps the Human
- *  sessions cake couldn't tell; agent: an exact name from agent_names; dimension + key: the sessions of one row of the
- *  dashboard's Sources, Devices or Geography tables (dimension without key: those without a value);
+ *  sessions cake couldn't tell; agent: a label from agent_names (a product's name picks all its forms); dimension + key:
+ *  the sessions of one row of the dashboard's Sources, Devices or Geography tables (dimension without key: those without
+ *  a value);
  *  path: an exact stored pathname from Paths, over Agent and Human sessions; cursor: `next` of the page before. */
 export type SessionsQuery = {
   verdict?: Verdict; turns?: AgentTurns; evidence?: Evidence; agent?: string; range?: DateRange; dimension?: WebDimension; key?: string
@@ -147,7 +192,8 @@ export type SessionsPage = {
   counts: SessionCounts
   /** How many sessions every filter keeps. */
   total: number
-  /** Agent names to filter by (named agents only). */
+  /** The agent filter's choices: the named agents' labels, each by its own count, most first (a product that comes in
+   *  more than one form, one choice a form), as the dashboard counts them. */
   agent_names: string[]
   /** Newest first. */
   results: SessionSummary[]
@@ -155,6 +201,8 @@ export type SessionsPage = {
   next: string | null
   /** The most sessions one page holds. */
   page_size: number
+  /** The overview's visit_upgrade: while it is under way, each tab session not joined yet is a row of its own. */
+  visit_upgrade: VisitUpgrade | null
 }
 
 // ---------------------------------------------------------------- GET /api/session/<id> and its replay (./session-types.ts)

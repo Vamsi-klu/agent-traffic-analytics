@@ -14,7 +14,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } f
 import type { AgentNumbers } from "@/data/types"
 import { NO_VALUE } from "@/lib/format"
 import { useStyle } from "@/lib/style"
-import { UNNAMED } from "@/lib/taxonomy"
+import { avatarName } from "@/lib/taxonomy"
 import { WORDS } from "@/lib/words"
 import { AGENT_ROW_PX, AgentTick, TICK_AVATAR } from "./avatar"
 import { CardEmpty, InfoTip } from "./bits"
@@ -79,7 +79,8 @@ export function TopAgentsChart({ agents }: { agents: AgentNumbers[] }) {
   const { label, value, shown } = METRICS[metric]
   // most first by the metric; ties and agents without a value keep the API's order (most sessions first), those last.
   // An agent without a value gets a bar 0 long, labelled "—" (recharts labels no bar whose value is null).
-  const rows = agents.map((agent) => ({ name: agent.name ?? UNNAMED, found: value(agent) }))
+  const avatars = Object.fromEntries(agents.map((agent) => [agent.label, avatarName(agent)]))
+  const rows = agents.map((agent) => ({ name: agent.label, found: value(agent) }))
     .sort((a, b) => (b.found ?? -1) - (a.found ?? -1))
     .map(({ name, found }) => ({ name, value: found ?? 0, shown: found === null ? NO_VALUE : shown(found) }))
   const config = { value: { label, color: "var(--chart-2)" } } satisfies ChartConfig
@@ -97,7 +98,7 @@ export function TopAgentsChart({ agents }: { agents: AgentNumbers[] }) {
         {rows.length ? (
           <ChartContainer ref={setFrame} config={config} height={rows.length * AGENT_ROW_PX} className="aspect-auto w-full">
             <BarChart data={rows} layout="vertical" margin={{ top: 0, bottom: 0, left: 0, right: room.values }} maxBarSize={minimal ? MINIMAL_BAR_PX : AGENT_BAR_PX}>
-              <XAxis type="number" hide /><YAxis type="category" dataKey="name" width={room.names} interval={0} tickLine={false} axisLine={false} tick={<AgentTick />} />
+              <XAxis type="number" hide /><YAxis type="category" dataKey="name" width={room.names} interval={0} tickLine={false} axisLine={false} tick={<AgentTick avatars={avatars} />} />
               <ChartTooltip content={<ChartTooltipContent hideLabel={false} formatter={(_value, _name, item) => <TooltipValue label={label} shown={item.payload.shown} />} />} />
               {/* a shape of its own, drawn as the default one, makes recharts keep a bar 0 long, and its label "—" */}
               <Bar dataKey="value" fill="var(--color-value)" radius={minimal ? MINIMAL_BAR_RADIUS : 4} shape={<Rectangle />}><LabelList dataKey="shown" position="right" className="fill-foreground font-bold" /></Bar>

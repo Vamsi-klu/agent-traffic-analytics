@@ -1,5 +1,5 @@
 // The session page around the replay in Chromium, against the built app and the samples: an unnamed agent's header
-// names it Unnamed with the one grey avatar, every reason layer is shown and one that is off says why, a replay
+// names it by what its evidence shows (Unnamed · Automated browser) with the one grey avatar, every reason layer is shown and one that is off says why, a replay
 // deleted to make room says so while the verdict and timeline stay, a replay cut short says so and still plays, the
 // server half has a row per page request, and Pages visited names the entry and exit page, then each page in order (at
 // 485 px without scrolling sideways). Usage: node --test tests/
@@ -17,24 +17,25 @@ let app
 before(async () => { app = await startApp() })
 after(() => app?.close())
 
-async function open(id, detail, width) {
-  const tab = await openTab(app, { width })
+async function open(id, detail, width, style) {
+  const tab = await openTab(app, { width, style })
   if (detail) await tab.page.route(`**/api/session/${id}`, (route) => route.fulfill({ json: detail }))
   await tab.page.goto(app.url(`#/sessions/${id}`))
   await tab.page.waitForSelector('[data-replay]:not([data-replay="loading"])', { timeout: WAIT_MS })
   return tab
 }
 
-test("an unnamed agent's header says Unnamed in its tag with the one grey avatar, as a named agent's tag holds its avatar", async () => {
+test("an unnamed agent's header says what its evidence shows in its tag, with the one grey avatar, as a named agent's tag holds its avatar", async () => {
   const d = sessionSample(UNNAMED_AGENT)
-  assert.ok(d.session.verdict === "agent" && !d.session.agent, "the sample is an Agent session with no name")
+  assert.ok(d.session.verdict === "agent" && !d.session.agent && d.session.agent_category === "automated", "the sample: no name, an automated browser")
+  assert.equal(d.session.agent_label, [judging.names.unnamed.label, judging.names.kinds.automated.label].join(judging.names.separator))
   const tab = await open(UNNAMED_AGENT)
   try {
     const header = tab.page.locator("h1").locator("xpath=..")
-    const tag = header.locator('[data-slot="badge"]').filter({ hasText: new RegExp(`^${judging.names.unnamed.label}$`) })
+    const tag = header.locator('[data-slot="badge"]').filter({ hasText: new RegExp(`^${d.session.agent_label}$`) })
     assert.equal(await tag.getAttribute("title"), null, "its sentence is in the tooltip, never the browser's own box")
     await tag.focus() // standing alone in the header, the tag takes focus, so its sentence opens from the keyboard too
-    await tab.page.locator('[data-slot="tooltip-content"]').filter({ hasText: judging.names.unnamed.about }).waitFor({ timeout: WAIT_MS })
+    await tab.page.locator('[data-slot="tooltip-content"]').filter({ hasText: judging.names.kinds.automated.about }).waitFor({ timeout: WAIT_MS })
     const avatars = await avatarLooks(tag)
     assert.equal(avatars.length, 1)
     assert.equal(avatars[0].fill, await unsureGrey(tab.page), "the grey Bot and Unknown use")
@@ -171,4 +172,27 @@ test("at 485 px Pages visited fits without scrolling sideways and leaves out the
     assert.ok(scroll <= client, `the table is ${scroll} px wide in ${client} px`)
     assert.equal(await tab.page.locator("[data-pages] thead").getByText("Actions").isVisible(), false)
   } finally { await tab.close() }
+})
+
+test("the times in Pages visited and All actions that move the replay are at least 32 px tall, in both styles, wide and on a phone", async () => {
+  for (const style of ["cake", "minimal"]) for (const width of [1280, 390]) {
+    const tab = await open("7f3a-c1", null, width, style)
+    try {
+      const times = tab.page.locator("table").getByRole("button", { name: /^\d+:\d{2}$/ })
+      await times.first().waitFor({ timeout: WAIT_MS })
+      const heights = await times.evaluateAll((all) => all.map((b) => b.getBoundingClientRect().height))
+      assert.ok(heights.length > 2 && heights.every((h) => h >= 32), `${style} ${width}: ${JSON.stringify(heights)}`)
+    } finally { await tab.close() }
+  }
+})
+
+test("on a phone the session page is one column as wide as the page: no card reaches past the window, in both styles", async () => {
+  for (const id of ["7f3a-c1", "4c2d-71", "3c8e-50"]) for (const style of ["cake", "minimal"]) for (const width of [360, 390]) {
+    const tab = await open(id, null, width, style)
+    try {
+      const cut = await tab.page.evaluate((w) => [...document.querySelectorAll('main [data-slot="card"]')]
+        .map((card) => Math.round(card.getBoundingClientRect().right)).filter((right) => right > w), width)
+      assert.deepEqual(cut, [], `${id} ${style} ${width}: cards end past the window`)
+    } finally { await tab.close() }
+  }
 })

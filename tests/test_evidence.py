@@ -156,7 +156,7 @@ class Pages(EvidenceCase):
         self.assertEqual(held, [[], ["env.ext.viewport-shrink"]])
 
 
-DOM_WATCH_RULE = "env.auto.main-world-eval-stack"
+DOM_WATCH_RULE = "env.auto.puppeteer-eval-stack"  # the DOM-lookup watch's rule for Puppeteer's frames (pptr:)
 PPTR_LOOKUP = {"fn": "querySelector", "arg": "#buy", "t": T0 + 40, "pptr": True, "utilityScript": False,
                "puppeteerEval": False, "stack": "at pptr:evaluate;file:///script.js:3:9"}
 

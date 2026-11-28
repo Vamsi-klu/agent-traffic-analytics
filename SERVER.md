@@ -668,7 +668,12 @@ gcloud compute backend-services update <AgentCake's backend service> --global \
   the load balancer reach the public port, so that nobody can connect directly with headers of their own.
 - Turn on `trust_lb` only if your load balancer meets both conditions. When `trust_lb` is off, AgentCake doesn't store
   the location, range, JA4, or protocol.
-- Without `trust_lb`, the Geography table shows only time zones and languages. Other features work the same way.
+- Without `trust_lb`, AgentCake gets no visitor address from new uploads. For those visits, the Geography table shows
+  only time zones and languages. AgentCake keeps neither an address hash nor a network hash from those uploads, and
+  doesn't record whether the visitor's address belongs to a relay, a CDN or a cloud provider. It also can't check their
+  addresses against published IP ranges, so it can't confirm a name that way or show the company behind an unnamed
+  agent. `agentcake logs import` can't match your web server's log lines to those visits. The server middleware's token
+  also can't show whether an upload came from the same network as the page request.
 - If your load balancer doesn't provide the TLS fingerprint, set `X-Cake-JA4` to an empty value.
 - The address is looked up and dropped: it is not stored, not logged and not shown.
 
@@ -835,9 +840,9 @@ computer. It is the only place AgentCake writes: the service may write nowhere e
 | File | What |
 |---|---|
 | `config.json` | the settings |
-| `cake.db` | the database (SQLite in WAL mode, with `cake.db-wal` and `cake.db-shm` beside it): sessions, classifications, events, the index of the replay chunks, the server middleware's tokens |
+| `cake.db` | the database (SQLite in WAL mode, with `cake.db-wal` and `cake.db-shm` beside it): sessions, classifications, events, the index of the replay chunks, the server middleware's tokens, and, after you delete sessions, the ids of those sessions and their tab sessions until AgentCake has removed those sessions from `backups/` and the lines that name them from `cake.log` |
 | `replays/` | replays as compressed 10-second chunks, appended to `replays/<date>/<hour>.bin` (UTC) |
-| `backups/` | copies of `cake.db`: the one `agentcake migrate` makes before it changes anything, and the one AgentCake makes after an upgrade from a version before 0.6.2, before it joins older sessions' tabs into sessions. They are not counted in the disk budget and are not deleted by age: delete them once you no longer need them. `agentcake delete` deletes a session from them too. |
+| `backups/` | copies of `cake.db`: the one `agentcake migrate` makes before it changes anything, and the one AgentCake makes after an upgrade from a version before 0.6.2, before it joins older sessions' tabs into sessions. They are not counted in the disk budget and are not deleted by age: delete them once you no longer need them. Both **Delete session** on the replay page and `agentcake delete` remove a session's data from these backups too. If the replay page warns that cleanup is incomplete, choose **Delete session** again before you leave the page. If the command reports a cleanup problem, follow its message and run the same command again. |
 | `srv_secret` | the server middleware's secret, readable by its owner only |
 | `cake.log`, `cake.pid` | only with `agentcake start` on your own computer; the service logs to the journal |
 | `lists/` | This folder holds the name and address lists that AgentCake downloads once a month or when you run `agentcake lists update`. Without these lists, AgentCake uses the lists that come with the release. |
@@ -954,15 +959,21 @@ If the new release's `deploy/cake.service` differs from the installed one, insta
 file. Then install the file again and run `sudo systemctl reload caddy`.
 
 A newer AgentCake brings an older database up to date when it opens it. The way back is the previous program together
-with the backup, not the previous program alone.
+with the backup, not the previous program alone. With Docker Compose, the previous program is the previous release
+folder. Each release builds an image of the same name, and Docker's containerd image store doesn't keep the previous
+image once the new one is built. To go back, run `docker compose build` in the previous release folder before
+`docker compose up -d`.
 
-Coming from a version before 0.6.2, which counted each tab as a session of its own: after it starts, AgentCake joins
-the tabs of the sessions it already has into sessions across tabs, in the background. First it copies `cake.db` to
-`backups/`, which needs free disk of 1.1 times the size of `cake.db` and its `-wal` (without it, AgentCake says so once
-in its log and tries again every 30 seconds). While it copies, new uploads wait and none is lost. Then it joins for up
-to 5 seconds every 30 seconds; 100,000 tab sessions took about a minute of that work on our test computer. Until it is
-done, the dashboard and the session list count each older tab as a session of its own, so the numbers change as it
-goes: fewer sessions, more pages per session and longer active time, the same visitors and page views.
+Coming from a version before 0.6.2, which counted each tab as a session of its own: as soon as it starts, AgentCake
+joins the tabs of the sessions it already has into sessions across tabs, in the background. First it copies `cake.db`
+to `backups/`, which needs free disk of 1.1 times the size of `cake.db` and its `-wal`. While it copies, new uploads
+wait and none is lost. Then it joins them all at once, while new uploads keep arriving; 100,000 tab sessions took about
+a minute on our test computer. Until it is done, the dashboard and Session replay count each older tab as a session of
+its own, so the numbers change as it goes: fewer sessions, more pages per session and longer active time, the same
+visitors and page views. Both pages say so at the top, with how many of the tabs it has joined. Without the free disk
+for the backup, AgentCake joins nothing: both pages say how much free disk the backup needs, its log says so once, and
+it tries again every 30 seconds. If the backup fails for another reason, both pages say so, its log says why, and it
+tries again every 30 seconds too.
 
 Coming from 0.3.4, whose replays are rows inside `cake.db`: with the service stopped (`agentcake migrate` refuses to run
 while AgentCake runs on the same data folder), run these, then start it again. The first says what would be done; the

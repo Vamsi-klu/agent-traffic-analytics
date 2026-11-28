@@ -28,6 +28,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
@@ -41,6 +42,9 @@ SED = re.compile(r"s/([^/]+)/([^/]+)/")  # the install command's sed expression:
 CLOUDFLARE = "cloudflare"  # the bundled lists' entry (agentcake/data/lists/ip_ranges.json)
 CADDY_TIMEOUT_S = 60
 POLL_S = 0.05
+CADDY_PORT_TRIES = 5  # free ports tried for one copy: another program can take one before Caddy binds it
+CADDY_SERVING = "serving initial configuration"  # Caddy's log line once its servers listen
+CADDY_PORT_IN_USE = "address already in use"  # in Caddy's log when it stops because another program has the port
 BROWSER = "gzip, deflate, br, zstd"  # the Accept-Encoding Chrome sends
 
 
@@ -161,6 +165,22 @@ def free_port():
         return s.getsockname()[1]
 
 
+def held_port():
+    """A socket listening on a free port on every address, as Caddy listens: over IPv6 where this computer has it,
+    which takes IPv4 too, else over IPv4. Caddy can't bind that port while the socket is open."""
+    for family, everywhere in ((socket.AF_INET6, "::"), (socket.AF_INET, "")):
+        holder = None
+        try:
+            holder = socket.socket(family)
+            holder.bind((everywhere, 0))
+            holder.listen()
+            return holder
+        except OSError:
+            if holder is not None:
+                holder.close()
+    raise OSError("no address to listen on")
+
+
 @unittest.skipUnless(caddy(), "needs Caddy (set CAKE_CADDY to its executable)")
 class RealCaddy(unittest.TestCase):
     """The real Caddy reads deploy/Caddyfile as it is, and runs two copies of it on 127.0.0.1, changed only so that
@@ -184,35 +204,50 @@ class RealCaddy(unittest.TestCase):
 
     @classmethod
     def run_copy(cls, name):
-        """A copy of the Caddyfile running on a free port; "cloudflare": with 127.0.0.1 among Cloudflare's ranges."""
+        """A copy of the Caddyfile running on a free port; "cloudflare": with 127.0.0.1 among Cloudflare's ranges.
+        free_port() lets its port go before Caddy binds it, and another program can take it in between: Caddy then
+        stops because the address is in use, and the copy starts again on another free port, CADDY_PORT_TRIES times
+        at most. A copy is ready when Caddy's log says it serves its configuration, which comes only once it listens:
+        a program that holds the port answers there too, so a connection that succeeds says nothing."""
         site = next(d for d in caddyfile_directives() if d.tokens != ()).tokens[0]
-        port = free_port()
-        text = read(CADDYFILE).replace(f"\n{site} {{", f"\nhttp://{site}:{port} {{")
-        text = text.replace(server_settings()["public_listen"], f"127.0.0.1:{cls.upstream.server_port}")
-        text = text.replace("{\n\tservers {", "{\n\tadmin off\n\tservers {", 1)  # no admin endpoint on :2019
-        if name == "cloudflare":
-            text = text.replace("trusted_proxies static ", "trusted_proxies static 127.0.0.1/32 ")
-        path = os.path.join(cls.folder, f"Caddyfile.{name}")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text)
-        log = open(path + ".log", "w+", encoding="utf-8")  # Caddy's own log, read only if it stops
-        cls.addClassCleanup(log.close)
-        process = subprocess.Popen([caddy(), "run", "--config", path, "--adapter", "caddyfile"], stdout=log,
-                                   stderr=subprocess.STDOUT, env=dict(os.environ, HOME=cls.folder,
-                                                                      XDG_DATA_HOME=cls.folder, XDG_CONFIG_HOME=cls.folder))
-        cls.addClassCleanup(process.wait, CADDY_TIMEOUT_S)
-        cls.addClassCleanup(process.terminate)
+        for attempt in range(1, CADDY_PORT_TRIES + 1):
+            port = free_port()
+            text = read(CADDYFILE).replace(f"\n{site} {{", f"\nhttp://{site}:{port} {{")
+            text = text.replace(server_settings()["public_listen"], f"127.0.0.1:{cls.upstream.server_port}")
+            text = text.replace("{\n\tservers {", "{\n\tadmin off\n\tservers {", 1)  # no admin endpoint on :2019
+            if name == "cloudflare":
+                text = text.replace("trusted_proxies static ", "trusted_proxies static 127.0.0.1/32 ")
+            path = os.path.join(cls.folder, f"Caddyfile.{name}")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            log_path = f"{path}.{attempt}.log"  # Caddy's own log; appended to, so that reading it moves nothing
+            log = open(log_path, "a", encoding="utf-8")
+            cls.addClassCleanup(log.close)
+            env = dict(os.environ, HOME=cls.folder, XDG_DATA_HOME=cls.folder, XDG_CONFIG_HOME=cls.folder)
+            process = subprocess.Popen([caddy(), "run", "--config", path, "--adapter", "caddyfile"], stdout=log,
+                                       stderr=subprocess.STDOUT, env=env)
+            cls.addClassCleanup(process.wait, CADDY_TIMEOUT_S)
+            cls.addClassCleanup(process.terminate)
+            stopped = cls.wait_serving(process, log_path)
+            if stopped is None:
+                return f"http://{site}:{port}", port
+            if CADDY_PORT_IN_USE not in stopped or attempt == CADDY_PORT_TRIES:
+                raise RuntimeError("caddy run stopped: " + stopped)
+        raise AssertionError("not reached")
+
+    @staticmethod
+    def wait_serving(process, log_path):
+        """None once Caddy's log says it serves its configuration; the log's text if Caddy stopped before."""
         deadline = time.monotonic() + CADDY_TIMEOUT_S
         while time.monotonic() < deadline:
-            if process.poll() is not None:
-                log.seek(0)
-                raise RuntimeError("caddy run stopped: " + log.read())
-            try:
-                socket.create_connection(("127.0.0.1", port), timeout=POLL_S).close()
-                return f"http://{site}:{port}", port
-            except OSError:
-                time.sleep(POLL_S)
-        raise RuntimeError(f"caddy did not listen within {CADDY_TIMEOUT_S} s")
+            stopped = process.poll() is not None  # read before the log, so that a last line is not missed
+            text = read(log_path)
+            if CADDY_SERVING in text and not stopped:
+                return None
+            if stopped:
+                return text
+            time.sleep(POLL_S)
+        raise RuntimeError(f"caddy did not serve its configuration within {CADDY_TIMEOUT_S} s")
 
     def ask(self, path, method="GET", headers=None, copy=None):
         """(status, the request the stand-in received, or None) of one request to a copy (default: plain)."""
@@ -226,6 +261,22 @@ class RealCaddy(unittest.TestCase):
         except urllib.error.HTTPError as error:
             with error:
                 return error.code, None
+
+    def test_a_port_another_program_holds_is_left_for_another_free_port(self):
+        """free_port() lets its port go before Caddy binds it, so another program can take it in between: with the
+        two test shards running at once, one did ("bind: address already in use"). Here this test holds the port
+        (held_port), so Caddy can't bind it. The copy runs on another free port, and what answers there is the copy,
+        not the program that holds the first port, which accepts connections too."""
+        real = free_port
+        with held_port() as holder:
+            held = holder.getsockname()[1]
+            ports = [held]
+            with mock.patch.object(sys.modules[__name__], "free_port",
+                                   side_effect=lambda: ports.pop() if ports else real()):
+                copy = self.run_copy("retried")
+        self.assertNotEqual(copy[1], held)
+        status, received = self.ask(server_settings()["path_prefix"] + site_setup.SCRIPT_PATH, copy=copy)
+        self.assertEqual((status, received["method"]), (200, "GET"))
 
     def test_caddy_reads_the_file_as_written_and_formatted(self):
         self.assertEqual(self.adapted.returncode, 0, self.adapted.stderr)

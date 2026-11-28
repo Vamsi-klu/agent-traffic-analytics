@@ -33,7 +33,7 @@ export function AppShell({ project, children }: { project?: ReactNode; children:
               <NavLink key={to} to={to} end={to !== "/sessions"} className="minimal:flex">
                 {({ isActive }) => (
                   <Button asChild variant={isActive ? "outline" : "ghost"} size="default" className={NAV_MINIMAL}>
-                    <span aria-current={isActive ? "page" : undefined}><Icon aria-hidden /><span className="max-sm:sr-only">{label}</span></span>
+                    <span aria-current={isActive ? "page" : undefined}><Icon aria-hidden /><span className="max-lg:sr-only">{label}</span></span>
                   </Button>
                 )}
               </NavLink>

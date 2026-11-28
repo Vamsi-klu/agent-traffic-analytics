@@ -212,6 +212,17 @@ class Layers(unittest.TestCase):
         shown = reasons_api.layers(json.dumps(layers), json.dumps(reasons), None, turns, verdict)
         return {layer["layer"]: layer for layer in shown}
 
+    def test_a_verdict_kept_with_a_tool_s_name_and_the_no_tool_sentence_shows_the_tool_s_only(self):
+        # verdicts kept before 0.6.3 gave a named tool's reason and the sentence that no tool shows together; a session
+        # whose replay was freed is never judged again, so the page leaves the older sentence out
+        tool = verdict_text.reason("name.tool", None, "selenium", name="Selenium", method="automation-trace")
+        no_tool = verdict_text.reason("env.automated")
+        said = self.layers({"environment": {"state": "agent", "leans": "agent", "percent": 99}}, [tool, no_tool])
+        texts = [r["text"] for r in said["environment"]["reasons"]]
+        self.assertEqual(texts, [verdict_text.words(tool)[0]])
+        self.assertEqual(reasons_api.stored(json.dumps([tool, no_tool])), [tool])
+        self.assertEqual(reasons_api.stored(json.dumps([no_tool])), [no_tool])  # an unnamed one keeps it
+
     def test_a_layer_less_than_half_sure_reads_unknown_and_says_why_first(self):
         said = self.layers({"behavior": {"state": "human", "leans": "human", "percent": 45}},
                            [verdict_text.reason("behavior.human", "page", "human", human_pct=60)], verdict="human")

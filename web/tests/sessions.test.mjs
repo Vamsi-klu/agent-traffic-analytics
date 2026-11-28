@@ -2,13 +2,15 @@
 // (picked by default), Agent, Human and Bot, each verdict in its badge's colours by one rule; Agent rows stand out and
 // bot rows are muted, under Agent the split (Agent only, Human + agent) combines with the agent's name (a link to one
 // name shows that agent), the count names one session in the singular, and the agent and date filters reach the API
-// (an old link's Today opens the default range, Last 7 days).
+// (an old link's Today opens the default range, Last 7 days). After an upgrade from a version before 0.6.2, the
+// dashboard's note on joining its tabs into sessions shows above the filters too, and none once they are.
 // Usage: node --test tests/
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { after, before, test } from "node:test"
+import { integer } from "../src/lib/format.ts"
 import { WORDS } from "../src/lib/words.ts"
-import { avatarLooks, openTab, sample, startApp, unsureGrey } from "./app.mjs"
+import { VISIT_UPGRADE, avatarLooks, openTab, sample, startApp, unsureGrey } from "./app.mjs"
 
 const judging = JSON.parse(readFileSync(new URL("../../agentcake/data/judging.en.json", import.meta.url), "utf8"))
 
@@ -212,14 +214,15 @@ test("a link to one agent's name shows that agent's sessions, with the Agent fil
   } finally { await tab.close() }
 })
 
-test("an unnamed agent's row says Unnamed in its tag with the one grey avatar; a named one gives how sure its name is inside its name's tag", async () => {
+test("an unnamed agent's row says what its evidence shows in its tag, with the one grey avatar; a named one gives how sure its name is inside its name's tag", async () => {
   const tab = await open("?filter=agent")
   try {
     const unnamed = list.results.find((s) => s.verdict === "agent" && !s.agent)
     const named = list.results.find((s) => s.verdict === "agent" && s.agent && s.certainty)
     const row = rowById(tab.page, unnamed.id)
     await row.waitFor({ timeout: WAIT_MS })
-    const tag = row.locator("[data-slot=badge]").filter({ hasText: new RegExp(`^${judging.names.unnamed.label}$`) })
+    assert.ok(unnamed.agent_label.startsWith(judging.names.unnamed.label + judging.names.separator), unnamed.agent_label)
+    const tag = row.locator("[data-slot=badge]").filter({ hasText: new RegExp(`^${unnamed.agent_label}$`) })
     const avatars = await avatarLooks(tag)
     assert.equal(avatars.length, 1, "Unnamed's tag holds its avatar, as a named agent's does")
     assert.equal(avatars[0].fill, await unsureGrey(tab.page), "the grey Bot and Unknown use")
@@ -230,16 +233,17 @@ test("an unnamed agent's row says Unnamed in its tag with the one grey avatar; a
 })
 
 test("the agent and date filters reach /api/sessions and narrow the rows; there is no source filter", async () => {
+  const muse = list.results.find((s) => s.agent === "Muse").agent_label // the filter picks a label, as the dashboard counts it
   const tab = await open()
   try {
     await tab.page.getByRole("combobox", { name: "Agent" }).click()
-    await tab.page.getByRole("option", { name: "Muse" }).click()
+    await tab.page.getByRole("option", { name: muse, exact: true }).click()
     await tab.page.waitForFunction(() => document.querySelectorAll('a[href^="#/sessions/"]').length === 1)
     assert.deepEqual(await ids(tab.page), list.results.filter((s) => s.agent === "Muse").map((s) => s.id))
     // The list already has one row, so wait for the request itself: on a busy machine it can come after the URL changes.
     const askedLastDay = tab.page.waitForRequest((r) => {
       const u = new URL(r.url())
-      return u.pathname === "/api/sessions" && u.searchParams.get("agent") === "Muse" && u.searchParams.get("range") === "24h"
+      return u.pathname === "/api/sessions" && u.searchParams.get("agent") === muse && u.searchParams.get("range") === "24h"
     }, { timeout: WAIT_MS })
     await tab.page.getByRole("combobox", { name: "Date range" }).click()
     assert.deepEqual(await tab.page.getByRole("option").allInnerTexts(), ["Last 24 hours", "Last 7 days", "Last 30 days", "All time"])
@@ -247,7 +251,7 @@ test("the agent and date filters reach /api/sessions and narrow the rows; there 
     await tab.page.waitForURL(/range=24h/)
     await askedLastDay
     await tab.page.waitForFunction(() => document.querySelectorAll('a[href^="#/sessions/"]').length === 1)
-    assert.ok(sessionsAsked(tab.requests).some((q) => q.agent === "Muse" && q.range === "24h"))
+    assert.ok(sessionsAsked(tab.requests).some((q) => q.agent === muse && q.range === "24h"))
     assert.equal(await tab.page.getByRole("combobox", { name: "Source" }).count(), 0)
   } finally { await tab.close() }
 })
@@ -266,5 +270,62 @@ test("a table row's empty key (a referring domain without a referrer) reaches /a
   try {
     await tab.page.getByText(`${WORDS.web.dimensions.referring_domain}: ${WORDS.web.direct}`).waitFor({ timeout: WAIT_MS })
     assert.ok(sessionsAsked(tab.requests).some((q) => q.dimension === "referring_domain" && q.key === ""))
+  } finally { await tab.close() }
+})
+
+test("on a phone the filter tags wrap inside the bar at the small radius in both styles; a path filter says Script bots aren't counted", async () => {
+  const path = "/product/rustic-embrace-orchid-stems/reviews/with-a-much-longer-tail-than-any-real-page"
+  const query = "?" + new URLSearchParams({ path, dimension: "referring_domain", key: "x", label: "news.ycombinator.com/item?id=4242424242&context=agents-on-the-web" })
+  for (const style of ["cake", "minimal"]) {
+    const tab = await openTab(app, { width: 390, style })
+    try {
+      await tab.page.goto(app.url(`#/sessions${query}`))
+      const tag = tab.page.getByText(WORDS.web.visitedPath(path), { exact: true })
+      await tag.waitFor({ timeout: WAIT_MS })
+      const bar = await tab.page.locator('[data-slot="card"]').first().boundingBox()
+      for (const badge of [tag, tab.page.locator('[data-slot="badge"]').filter({ hasText: "Referring domain: " })]) {
+        const [box, radius] = [await badge.boundingBox(), await badge.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius))]
+        assert.ok(box.x + box.width <= bar.x + bar.width && box.height > 30, `${style}: wraps inside the bar`)
+        assert.ok(radius <= 12, `${style}: the small radius, not a pill that cuts letters off (${radius}px)`)
+      }
+      await tab.page.getByText(WORDS.web.pathBotsNote, { exact: true }).waitFor({ timeout: WAIT_MS })
+      const [scroll, width] = await tab.page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+      assert.ok(scroll <= width, `${style}: the page doesn't scroll sideways`)
+    } finally { await tab.close() }
+  }
+  const tab = await open()
+  try { assert.equal(await tab.page.getByText(WORDS.web.pathBotsNote).count(), 0, "no path filter, no note") } finally { await tab.close() }
+})
+
+test("after an upgrade from a version before 0.6.2, the note on joining its tabs into sessions shows above the filters, and none once every tab is joined", async () => {
+  const { joiningTitle, joining } = WORDS.visitUpgrade
+  const product = JSON.parse(readFileSync(new URL("../../agentcake/data/product.json", import.meta.url), "utf8")).name
+  for (const upgrade of [VISIT_UPGRADE.joining, null]) {
+    const tab = await openTab(app)
+    try {
+      await tab.page.route("**/api/sessions**", async (route) => {
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...(await response.json()), visit_upgrade: upgrade } })
+      })
+      await tab.page.goto(app.url("#/sessions"))
+      const filters = tab.page.locator('[aria-label="Session type"]')
+      await filters.waitFor({ timeout: WAIT_MS })
+      const note = tab.page.getByRole("alert").filter({ hasText: joiningTitle })
+      if (!upgrade) { assert.equal(await note.count(), 0); continue }
+      const done = upgrade.total_tabs - upgrade.pending_tabs
+      assert.equal((await note.innerText()).replace(/\s+/g, " ").trim(), `${joiningTitle} ${joining(integer(done), integer(upgrade.total_tabs), product)}`)
+      assert.ok((await note.boundingBox()).y < (await filters.boundingBox()).y, "above the filters")
+    } finally { await tab.close() }
+  }
+})
+
+test("a link to a product's form shows that form's sessions, and the agent filter names it by the dashboard's label", async () => {
+  const muse = list.results.find((s) => s.agent === "Muse")
+  assert.notEqual(muse.agent_label, muse.agent, "the sample's Muse is one of its forms")
+  const tab = await open(`?filter=agent&agent=${encodeURIComponent(muse.agent_label)}`)
+  try {
+    await tab.page.waitForFunction(() => document.querySelectorAll('a[href^="#/sessions/"]').length === 1)
+    assert.deepEqual(await ids(tab.page), [muse.id])
+    assert.equal((await tab.page.getByRole("combobox", { name: "Agent" }).innerText()).trim(), muse.agent_label)
   } finally { await tab.close() }
 })

@@ -1,11 +1,11 @@
 // README's dashboard preview, docs/assets/readme/preview-*.png: the dashboard as a newcomer sees it scrolling down, one
-// part at a time (Key metrics; Top agents and Trends; Paths and Sources; Devices and Geography), then the session list,
-// then the page of a session where a human and an agent took turns, its replay played to the hand-off and stopped
-// there, beside who acted when and the four layers of reasons: pictures of one size for README to show in a row that
-// scrolls sideways. Each is the browser's view at that place: the top bar stays (it is sticky), and whatever of the
-// parts before and after would show in the view is hidden, so no picture ends in half a card; the session list hides a
-// row the view's bottom edge would cut. Light theme, 1280 wide, decorative motion off, drawn at twice the pixels and
-// saved at OUT_WIDTH, sharp where README shows them half as wide.
+// part at a time (Key metrics; Top agents and Trends; Paths and Path funnel; Sources; Devices and Geography), then the
+// session list, then the page of a session where a human and an agent took turns, its replay played to the hand-off and
+// stopped there, beside who acted when and the four layers of reasons: pictures of one size for README to show in a row
+// that scrolls sideways. Each is the browser's view at that place: the top bar stays (it is sticky), and whatever of
+// the parts before and after would show in the view is hidden, so no picture ends in half a card; the session list
+// hides a row the view's bottom edge would cut. Light theme, 1280 wide, decorative motion off, drawn at twice the
+// pixels and saved at OUT_WIDTH, sharp where README shows them half as wide.
 // It takes them from the AgentCake that --origin names, any one whose session list's first page has a session where a
 // human and an agent took turns, with its replay (README's are of a copy of a demo shop's data folder, served with
 // `agentcake serve`); without such a session it says so before taking any picture. It refuses every request that would
@@ -25,7 +25,7 @@ import { STYLES, launch, pickStyle, shoot } from "./shots.mjs"
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, "..", "..", "docs", "assets", "readme")
-const VIEW = { width: 1280, height: 1160, pixelRatio: 2 } // tall enough for the tallest part (Top agents and Trends) under the top bar
+const VIEW = { width: 1280, height: 1280, pixelRatio: 2 } // tall enough for the tallest part (Top agents and Trends) under the top bar
 const OUT_WIDTH = 1440 // README shows each 720 px wide: twice that, for sharp screens
 const RGB = 2 // protocol: PNG colour type 2; screenshots are opaque, so alpha would only take room
 const MOST_DEFLATE = 9 // protocol: zlib's highest compression level
@@ -40,7 +40,8 @@ const TOOK_TURNS = "human_agent" // an Agent session where a human and an agent 
 export const SLIDES = [
   { file: "preview-key-metrics.png", route: "#/dashboard", from: null, to: ICON("bot"), before: true },
   { file: "preview-top-agents.png", route: "#/dashboard", from: ICON("bot"), to: ICON("trending-up"), heading: true },
-  { file: "preview-paths.png", route: "#/dashboard", from: ICON("route"), to: ICON("signpost") },
+  { file: "preview-paths.png", route: "#/dashboard", from: ICON("route"), to: ICON("list-filter") },
+  { file: "preview-sources.png", route: "#/dashboard", from: ICON("signpost"), to: ICON("signpost") },
   { file: "preview-devices.png", route: "#/dashboard", from: ICON("monitor-smartphone"), to: ICON("map-pin") },
   { file: "preview-sessions.png", route: "#/sessions", from: null, to: null },
   { file: "preview-session-replay.png", route: "#/sessions/", session: TOOK_TURNS, from: "main :has(> h1)", to: ICON("search") },
@@ -76,14 +77,15 @@ export function partRange({ from, to, before, heading }) {
 }
 
 /** In the page: show only what lies wholly between `top` and `bottom` (page px) and scroll so `top` sits where the
- *  page's own first block (`startY`) does at the top. A block that crosses the view's edge hides whole, a block taller
- *  than the view shows from `top` down that crosses it is looked into instead (the page's columns, the session list's
- *  card), so a cut is always between two blocks. Returns the scroll position. */
+ *  page's own first block (`startY`) does at the top. A block that crosses the part's end or the view's edge hides
+ *  whole, and one taller than the room the part has in the view (from `top` down to `bottom` or to the view's edge,
+ *  whichever comes first) is looked into instead (the page's columns, the session list's card), so a cut is always
+ *  between two blocks. Returns the scroll position. */
 function isolate({ top, bottom, startY, viewHeight }) {
   const pageY = (element) => { const box = element.getBoundingClientRect(); return { top: box.top + scrollY, bottom: box.bottom + scrollY } }
   const scroll = Math.max(0, Math.round(top - startY)) // whole pixels: a fraction would blur the picture
-  const room = scroll + viewHeight - top // the page the view shows from top down: a taller block never shows whole
   const end = Math.min(bottom, scroll + viewHeight)
+  const room = end - top // the part as the view shows it: a taller block never shows whole
   const walk = (element) => {
     for (const child of element.children) {
       const box = pageY(child)

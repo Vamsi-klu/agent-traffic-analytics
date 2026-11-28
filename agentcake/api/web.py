@@ -53,11 +53,11 @@ of: its page views in all its tabs, its visitor, source, device and place from i
                the average active time (null without a time), pages_per_session page views / sessions (null without);
                key is the hour or day ("2026-11-15 07", "2026-11-15") the page finds weekdays and months by; every
                is which points the time axis names (data/web_analytics.json trend_every: every Nth, or "month")
-    agents     Top agents: the range's Agent sessions (Agent only and Human + agent; never a bot) by agent name (null:
-               the ones no name fits, Unnamed; a session two agents acted in, in two tabs, counts for each), most
-               sessions first, then the name (as /api/overview's agents_seen):
-               {"name", "sessions", "visitors", "page_views", "active_ms", "pages_per_session"}, each counted as the
-               cards and the Trends chart count it
+    agents     Top agents: the range's Agent sessions (Agent only and Human + agent; never a bot) by agent as the
+               pages call it (label, as /api/overview's agents_seen; name null and its category for one no name
+               fits; a session two agents acted in, in two tabs, counts for each), most sessions first, then the
+               label: {"name", "label", "category", "operator", "form", "sessions", "visitors", "page_views",
+               "active_ms", "pages_per_session"}, each counted as the cards and the Trends chart count it
     paths      the Path table, over the Human and Agent sessions: per path (a page view's location.pathname, PostHog's
                $pathname) {"path", "agent", "human", "visitors", "agent_visitors", "human_visitors", "page_views",
                "agent_page_views", "human_page_views"}: the sessions that viewed it, their distinct visitors and
@@ -202,15 +202,16 @@ def _trend_numbers(sessions):
 
 
 def agents(sessions):
-    """Top agents (see the module docstring): the Agent sessions grouped by their agents' names, a session two agents
-    acted in (in two tabs) in each one's group."""
-    by_name = defaultdict(list)
+    """Top agents (see the module docstring): the Agent sessions grouped by what the pages call their agents, a
+    session two agents acted in (in two tabs) in each one's group."""
+    by_label, called = defaultdict(list), {}
     for session in sessions:
         if session["verdict"] == AGENT_VERDICT:
-            for name in session["agents"]:
-                by_name[name].append(session)
-    found = [{"name": name, **_trend_numbers(group)} for name, group in by_name.items()]
-    return sorted(found, key=lambda agent: (-agent["sessions"], agent["name"] or ""))
+            for one in session["agents"]:
+                by_label[one.label].append(session)
+                called[one.label] = one
+    found = [{**visits.agent_fields(called[label]), **_trend_numbers(group)} for label, group in by_label.items()]
+    return sorted(found, key=lambda agent: (-agent["sessions"], agent["label"]))
 
 
 def _paths(con, scope):

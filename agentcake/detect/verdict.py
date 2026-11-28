@@ -4,9 +4,8 @@ The synthesis of our research on agent signals: four layers (name, verification,
 name the infrastructure but never who acts at a moment, and only a certain name makes a Bot. Its conflict table is
 the specification and tests/test_verdict.py pins it rule by rule (the browser names: test_verdict_browsers.py).
 
- 0  Exclusion. A page requested as a prefetch or prerender (the server half's token carries Sec-Purpose) keeps its
-    page half, but its server half is not used; a page prerendered and never shown is left out; a session with no
-    page left is no visit ("excluded").
+ 0  Exclusion. A page requested as a prefetch or prerender (Sec-Purpose) keeps its page half, but its server half is not
+    used; a page prerendered and never shown is left out; a session with no page left is no visit ("excluded").
  1, 2  Name and verification: verdict_identity.py. A verified signature or published range names the infrastructure
     (certain), never who acts at a given moment; a failed check is impersonation: no name, Automated browser.
  3  Bot: a listed program that is not an agent, its name not impersonated, is a Bot (verified or self-reported
@@ -16,7 +15,7 @@ the specification and tests/test_verdict.py pins it rule by rule (the browser na
     on the page) says an agent is here, like a signature: a human may take over; a rule naming a browser people also use
     by hand only names it. Soft traces count only with company: another trace that is not weak (a family of rules is
     one kind and needs a trace of another: verdict_soft.py), or the behaviour model judging an agent; alone, human
-    behaviour gives Human and anything else Not sure. Weak traces only go in reasons.
+    behaviour gives Human and anything else Not sure. Weak traces only go in reasons, or name an agent found otherwise.
  5  Behaviour (the behaviour model through behavior.py): with agent evidence (a name, a signature, a trace), a long
     enough human run (verdict.json "mixed") makes the session Mixed, whatever the agent did there (a page whose agent
     took no action of its own says the agent was in the browser: api/session.py); a name in "mixed" "handoff_only" (its
@@ -59,7 +58,7 @@ Verdict:
     name, display_name, operator, kind       the list entry of a named agent or bot, else None (operator also for
                  an operator's agent range); name_certainty: certain | likely; name_method: how it was named
     category     without a name: infrastructure | automated | extension | cloud_browser | local_agent (attribute.py):
-                 where it runs, which its reasons say; the interface calls such an agent Unnamed
+                 where it runs, which its reasons say; form: the form it acted in (attribute.Attribution), or None
     verification verified | self_reported | unverifiable | impersonation for a declared name, else None
     impersonating the list id a failed check unmasked; confidence: certain | likely | possible | unsure (or None)
     segments     [{"who", "model_who", "start", "end", "n", "p"}]: behaviour runs, "who" as the class decides it
@@ -130,11 +129,11 @@ def decide(evidence, settings=None, lists_=None):
     identity = verdict_identity.identify(evidence, lists_, settings)
     hits = attribute.unexplained(_usable_hits(env.hits if env else (), dropped, no_server), identity)
     case = _Case(identity, hits, evidence, settings, lists_)
-    reasons += list(identity.reasons) + attribute.env_reasons(hits, case.browsers) + case.reasons
+    reasons += list(identity.reasons) + attribute.env_reasons(hits, case.browsers, case.naming) + case.reasons
     kept = [page.get("t") for index, page in enumerate(pages) if index not in dropped]
     crawler_like = crawler.reason(crawler.patterns(kept, evidence.get("network"), evidence.get("visits") or (),
                                                    settings), settings)
-    candidates = list(identity.candidates) + attribute.env_candidates(hits, settings)
+    candidates = list(identity.candidates) + attribute.env_candidates(hits, settings, case.naming)
     reasons += ([crawler_like] if crawler_like else []) + weak.reasons(evidence.get("weak"), settings)
     return confidence.annotate(_verdict(case, reasons, candidates, settings), evidence)  # the percents
 
@@ -178,7 +177,7 @@ def _usable_hits(hits, dropped, no_server):
 
 def _excluded(reasons):
     return {"class": EXCLUDED, "row": None, "judging": EXCLUDED, "name": None, "display_name": None,
-            "operator": None, "kind": None, "name_certainty": None, "name_method": None, "category": None,
+            "operator": None, "kind": None, "name_certainty": None, "name_method": None, "category": None, "form": None,
             "verification": None, "impersonating": None, "confidence": None,
             "segments": [], "shares": _shares([]), "handoffs": [],
             "layers": {layer: {"state": OFF, "why": EXCLUDED} for layer in INTERFACE_LAYERS},
@@ -206,10 +205,11 @@ class _Case:
         self.present = [h for h in hits if h.strength == HARD and h.kind not in overruling and h not in self.browsers]
         self.soft = [h for h in hits if h.strength == SOFT]
         self.real_touch = verdict_touch.human(evidence, identity, self.browsers)  # a real phone or tablet, no finding
-        self.reasons, self.traces = [], []
+        self.reasons, self.traces, self.namers = [], [], attribute.name_only(hits)
         self.cls, self.row, self.kinds = self._classify()
         self.naming = attribute.attribute(identity, self.cls, self.row, self.traces, self.overruling, lists_, settings,
-                                          marked=bool(((self.result or {}).get("timeline") or {}).get("marks")))
+                                          marked=bool(((self.result or {}).get("timeline") or {}).get("marks")), hits=hits,
+                                          indicated=bool(evidence.get("marks")))
         self.reasons = self._behavior_reasons(evidence) + self.reasons + list(self.naming.reasons)
 
     @property
@@ -238,7 +238,7 @@ class _Case:
         # a soft trace counts with another trace that is not weak, or with agent behaviour (verdict_soft.py)
         soft_ok = verdict_soft.counts(self.soft, self.overruling + self.present, says_agent, self.settings)
         traces = self.present + (self.soft if soft_ok else [])
-        self.traces = traces + self.browsers  # what names the agent: a browser's own product rule too
+        self.traces = traces + self.browsers + self.namers  # what names the agent: a browser's rule, a name-only trace
         named = attribute.strong_name(identity, self.present, self.lists)
         if self.overruling or identity.status == IMPERSONATION or (identity.generic and not named):
             return self._automated(named)
@@ -393,7 +393,7 @@ def _verdict(case, reasons, candidates, settings):
     return {"class": case.cls, "row": case.row if case.cls in (AGENT, MIXED) else None, "judging": judging,
             "name": entry["id"] if entry else None, "display_name": entry["name"] if entry else None,
             "operator": operator, "kind": entry["kind"] if entry else None, "name_certainty": naming.certainty,
-            "name_method": naming.method, "category": naming.category, "verification": verification,
+            "name_method": naming.method, "category": naming.category, "form": naming.form, "verification": verification,
             "impersonating": identity.impersonating["id"] if identity.impersonating else None,
             "confidence": _confidence(case, settings), "segments": segments, "shares": _shares(segments),
             "handoffs": list(case.handoffs) if case.cls == MIXED else [], "layers": _layers(case),

@@ -218,3 +218,19 @@ test("on the way to the dashboard / keeps the address's query: #/?range=30d open
     assert.deepEqual([...new Set(ranges)], ["30d"], "the dashboard asks for the last 30 days, never the default range")
   } finally { await tab.close() }
 })
+
+test("from a phone to a desktop the top bar fits beside a long address: its pages and the Style menu stay in view", async () => {
+  const domain = "ecommerce-flower-test-with-a-long-name.vercel.app"
+  for (const style of ["cake", "minimal"]) for (const width of [390, 640, 768, 900, 1024, 1280]) {
+    const tab = await openTab(app, { width, style })
+    try {
+      await tab.page.route("**/api/settings", (route) => route.fulfill({ json: { ...settings, site_domain: domain } }))
+      await tab.page.goto(app.url("#/sessions"))
+      await tab.page.getByRole("link", { name: new RegExp(domain.replaceAll(".", "\\.")) }).waitFor({ timeout: WAIT_MS })
+      const menu = await tab.page.getByRole("button", { name: /^Style: / }).boundingBox()
+      const [scroll, client] = await tab.page.locator("header > div").evaluate((bar) => [bar.scrollWidth, bar.clientWidth])
+      assert.ok(scroll <= client, `${style} ${width}: the top bar fits (${scroll} > ${client})`)
+      assert.ok(menu.x + menu.width <= width, `${style} ${width}: the Style menu is in view`)
+    } finally { await tab.close() }
+  }
+})

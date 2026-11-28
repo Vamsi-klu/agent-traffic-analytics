@@ -49,7 +49,9 @@
     "bot_note_layer": "environment",
     "$agree": "A layer lists only the reasons that fit the conclusion it shows (a reason for one side beside that side's conclusion; a layer that can't tell lists both); only_when names the conclusions a reason belongs to.",
     "tone_states": {"agent": ["agent", "human_agent", "bot"], "human": ["human", "human_agent"]},
-    "only_when": {"behavior.overruled": ["human"]}
+    "only_when": {"behavior.overruled": ["human"]},
+    "$superseded": "A kept reason the page leaves out when the reason that replaced it was kept beside it. Before 0.6.3 a verdict that named an automation tool also kept the sentence that no tool shows; a session whose replay was freed is never judged again, so its page leaves that sentence out.",
+    "superseded": {"env.automated": "name.tool"}
   },
 
   "summary": {

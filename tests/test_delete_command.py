@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from cake_server import START_TIMEOUT_S, free_port  # noqa: E402
 from delete_fixtures import ROOT, Planted, chunk_texts, every_cell, http_status, read_text, run, wait_for  # noqa: E402
-from agentcake import cli, config, paths, routes, store, streams  # noqa: E402
+from agentcake import cli, config, delete_command, paths, routes, store, streams, wording  # noqa: E402
 from agentcake.api import answers, deletion  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 
@@ -114,6 +114,13 @@ class DeleteEndpoint(Planted):
         self.assertEqual(json.loads(answer.body)["sessions"][0]["found"], True)
         self.assert_gone_everywhere()
 
+    def test_the_replay_page_deletes_the_visit_it_shows(self):
+        port = os.environ["CAKE_PORT"]
+        answer = self.post({"visit": self.gone}, Origin=f"http://127.0.0.1:{port}")
+        self.assertEqual(answer.status, HTTPStatus.OK, answer.body)
+        self.assertEqual([(s["id"], s["found"]) for s in json.loads(answer.body)["sessions"]], [(self.gone, True)])
+        self.assert_gone_everywhere()
+
     def test_the_settings_page_deletes_everything_at_once(self):
         # the settings page's "Delete all data", after its Dialog: every session in the database, each as thoroughly as one
         port = os.environ["CAKE_PORT"]
@@ -134,7 +141,10 @@ class DeleteEndpoint(Planted):
                    (self.post({"sessions": []}), HTTPStatus.BAD_REQUEST),
                    (self.post(["not", "an", "object"]), HTTPStatus.BAD_REQUEST),
                    (self.post({"all": "yes"}), HTTPStatus.BAD_REQUEST),
-                   (self.post({"all": True, "sessions": [self.gone]}), HTTPStatus.BAD_REQUEST)]
+                   (self.post({"all": True, "sessions": [self.gone]}), HTTPStatus.BAD_REQUEST),
+                   (self.post({"visit": [self.gone]}), HTTPStatus.BAD_REQUEST),
+                   (self.post({"visit": "../x"}), HTTPStatus.BAD_REQUEST),
+                   (self.post({"visit": self.gone, "sessions": [self.gone]}), HTTPStatus.BAD_REQUEST)]
         for answer, status in refused:
             self.assertEqual(answer.status, status, answer.body)
             self.assertIn("error", json.loads(answer.body))
@@ -144,6 +154,40 @@ class DeleteEndpoint(Planted):
         self.assertIs(routes.resolve(routes.LOCAL, "POST", "/api/delete"), deletion.view)
         self.assertIsNone(routes.resolve(routes.PUBLIC, "POST", "/api/delete"))
         self.assertIs(routes.resolve(routes.LOCAL, "GET", "/api/delete"), answers.no_route)  # a JSON 404
+
+
+class Report(unittest.TestCase):
+    def printed(self, result):
+        with mock.patch("builtins.print") as said:
+            code = delete_command.report(result)
+        return code, [call.args[0] for call in said.call_args_list]
+
+    def test_a_backup_that_could_not_be_cleaned_and_a_log_that_could_not_be_rewritten_say_so(self):
+        result = {"sessions": [{"id": "a1", "found": True, "rows": {"sessions": 1}, "chunks": 0, "chunk_bytes": 0}],
+                  "reclaim": None, "database": {"vacuumed": True, "log_cleared": True, "error": None},
+                  "backups": [{"file": "backups/cake-1.db", "rows": 0, "cleaned": False, "vacuumed": False,
+                               "log_cleared": False, "error": "database is locked"},
+                              {"file": "backups/cake-2.db", "rows": 4, "cleaned": True, "vacuumed": True,
+                               "log_cleared": True, "error": None}],
+                  "log_lines": 0, "log_error": "Permission denied"}
+        code, lines = self.printed(result)
+        self.assertEqual(code, 1)
+        self.assertIn(wording.text("delete_backup_failed", file="backups/cake-1.db", error="database is locked"), lines)
+        self.assertIn(wording.text("delete_log_failed", log=paths.tilde(paths.log_file()), error="Permission denied"), lines)
+        self.assertFalse(any("cake-2.db" in line for line in lines[2:]), "a cleaned backup prints no warning")
+
+    def test_a_run_that_finds_nothing_here_still_says_what_it_could_not_clean(self):
+        """Running a deletion again once its sessions are gone from the database: it finds nothing there (and ends
+        with 1), and still names the backup and the log it could not clean."""
+        result = {"sessions": [{"id": "a1", "found": False, "rows": {}, "chunks": 0, "chunk_bytes": 0}],
+                  "reclaim": None, "database": {"vacuumed": True, "log_cleared": True, "error": None},
+                  "backups": [{"file": "backups/cake-1.db", "rows": 0, "cleaned": False, "vacuumed": False,
+                               "log_cleared": False, "error": "database is locked"}],
+                  "log_lines": 0, "log_error": "Permission denied"}
+        code, lines = self.printed(result)
+        self.assertEqual(code, 1)
+        self.assertIn(wording.text("delete_backup_failed", file="backups/cake-1.db", error="database is locked"), lines)
+        self.assertIn(wording.text("delete_log_failed", log=paths.tilde(paths.log_file()), error="Permission denied"), lines)
 
 
 if __name__ == "__main__":

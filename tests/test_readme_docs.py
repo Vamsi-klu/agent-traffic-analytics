@@ -127,17 +127,19 @@ class ReadmeDocuments(unittest.TestCase):
         style folded, Minimal style open (readme-preview.mjs --style minimal), the same pictures in the same order and
         the same line of no-break spaces under each. A README runs no script, so folding is the closest it comes to
         the pages' Style menu. A blank line after each title lets GitHub render the table; the animation above stays
-        unfolded."""
+        unfolded. Only the part above Install is read: each question of the FAQ is folded too."""
         titles = {False: ("Cake style", "Minimal style"), True: ("Cake 样式", "Minimal 样式")}
-        for path, _, chinese in READMES:
+        for path, install_heading, chinese in READMES:
             with self.subTest(path=os.path.relpath(path, ROOT)):
                 markdown = read(path)
-                blocks = re.findall(r"<details( open)?>\n<summary>([^<]+)</summary>\n\n(.*?)\n</details>", markdown, re.S)
+                above_install = markdown[:markdown.index(f"\n## {install_heading}\n")]
+                blocks = re.findall(r"<details( open)?>\n<summary>([^<]+)</summary>\n\n(.*?)\n</details>", above_install,
+                                    re.S)
                 self.assertEqual([(opened, title) for opened, title, _ in blocks],
                                  [("", titles[chinese][0]), (" open", titles[chinese][1])])
                 cake, minimal = (body for _, _, body in blocks)
                 pictures = [m or h for m, h in PICTURE.findall(cake)]
-                self.assertEqual(len(pictures), 6)
+                self.assertEqual(len(pictures), 7)
                 self.assertTrue(all("/preview-" in picture for picture in pictures), pictures)
                 self.assertIn("&nbsp;" * 100, cake)
                 self.assertEqual(minimal, cake.replace('.png"', '-minimal.png"'))

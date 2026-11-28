@@ -87,7 +87,7 @@ class ParsedOnceTest(unittest.TestCase):
             with self.subTest(ua=ua):
                 found = loaded.match_ua(ua)
                 self.assertEqual((found["id"], found["name"], found["operator"], found["evidence"]),
-                                 ("grok-bot", "Grok Bot", "Anysphere", "unverified"))
+                                 ("grok-bot", "Grok Bot", "xAI", "unverified"))
 
     def test_each_load_says_what_it_skipped(self):
         newer = datetime.date.fromisoformat(lists.Lists.load(BUNDLED).built) + datetime.timedelta(days=5)

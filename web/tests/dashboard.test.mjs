@@ -6,13 +6,14 @@
 // (three verdicts, Agent's two kinds inside Agent, which visits are counted under it), no Disk section and no coverage
 // note but the disk budget's warnings, the top block before the first Agent session, and the dashboard while only the
 // demo shop's sessions are listed. The date ranges: Last 24 hours first, Last 7 days by default (an old link's Today
-// too), and what the Agent block compares each one with. Usage: node --test tests/
+// too), and what the Agent block compares each one with. After an upgrade from a version before 0.6.2, the note on
+// joining its tabs into sessions above everything, and none once they are. Usage: node --test tests/
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { after, before, test } from "node:test"
-import { mbToBytes, minutes } from "../src/lib/format.ts"
+import { bytes, integer, mbToBytes, minutes } from "../src/lib/format.ts"
 import { CLARITY, WORDS } from "../src/lib/words.ts"
-import { avatarLooks, openTab, sample, scrolled, startApp, unsureGrey } from "./app.mjs"
+import { VISIT_UPGRADE, avatarLooks, openTab, sample, scrolled, startApp, unsureGrey } from "./app.mjs"
 
 const WAIT_MS = 15000
 let app
@@ -22,6 +23,8 @@ after(() => app?.close())
 const overview = sample("overview"), web = sample("web"), setup = sample("setup")
 const judging = JSON.parse(readFileSync(new URL("../../agentcake/data/judging.en.json", import.meta.url), "utf8"))
 const UNNAMED = judging.names.unnamed.label
+/** What the pages call the samples' agent no name fits: an automated browser. */
+const AUTOMATED = [UNNAMED, judging.names.kinds.automated.label].join(judging.names.separator)
 const PRODUCT = JSON.parse(readFileSync(new URL("../../agentcake/data/product.json", import.meta.url), "utf8")).name
 /** The owner's words (2026-11-15): the dashboard's last part, the session categories, and the agents chart. */
 const REFERENCE = "Reference", TOP_AGENTS = "Top agents"
@@ -58,8 +61,9 @@ test("the Agent block counts Agent sessions and lists each agent by name, withou
     for (const group of ["agent_only", "human_agent"]) assert.ok(!text.includes(judging.turns[group].label), group)
     assert.equal(await block.locator('a[href*="turns="]').count(), 0, "no link to a split")
     const names = (await block.getByRole("list", { name: "Agents by name" }).locator("li").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim())
-    assert.deepEqual(names, overview.agents_seen.map((a) => `${a.sessions} ${a.name ?? UNNAMED}`))
-    assert.doesNotMatch(text, /AI in a real browser|Automated browser/, "no kinds of agent")
+    assert.deepEqual(names, overview.agents_seen.map((a) => `${a.sessions} ${a.label}`), "one per label, as the API writes it")
+    assert.ok(names.some((name) => name.endsWith(AUTOMATED)), "an agent no name fits says what its evidence shows")
+    assert.doesNotMatch(text, /AI in a real browser/, "no second level of kinds")
   } finally { await tab.close() }
 })
 
@@ -82,8 +86,8 @@ test("every agent by name has its avatar, Unnamed too: the one grey avatar, Bot'
       if (!s.agent) assert.deepEqual(avatars[0], unnamed, "the latest Unnamed row: the same grey avatar")
     }
     const axis = tab.page.locator('[data-slot="card"]').filter({ has: tab.page.locator('[data-slot="card-title"]', { hasText: new RegExp(`^${WORDS.agentsChart}$`) }) })
-    const tick = axis.locator("foreignObject").getByText(UNNAMED, { exact: true }).locator("xpath=ancestor::*[local-name()='g'][1]")
-    assert.deepEqual(await avatarLooks(tick), [unnamed], "Top agents names Unnamed with the same grey avatar")
+    const tick = axis.locator("foreignObject").getByText(web.agents.find((a) => !a.name).label, { exact: true }).locator("xpath=ancestor::*[local-name()='g'][1]")
+    assert.deepEqual(await avatarLooks(tick), [unnamed], "Top agents gives a label that starts with Unnamed the same grey avatar")
   } finally { await tab.close() }
 })
 
@@ -130,7 +134,8 @@ const THOUSANDS = {
   ...overview,
   counts: { all: 12345, human: 7000, agent: 4321, bot: 1024, agent_only: 4000, human_agent: 321, thin: 1500 },
   agent_earlier: 1234,
-  agents_seen: [{ name: "Claude in Chrome", sessions: 2500 }, { name: null, sessions: 1821 }],
+  agents_seen: [{ name: "Claude in Chrome", label: "Claude in Chrome", category: null, operator: null, form: null, sessions: 2500 },
+    { name: null, label: AUTOMATED, category: "automated", operator: null, form: "automated", sessions: 1821 }],
   page_views: { all: 19000, human: 10000, agent: 8000, bot: 1000 },
 }
 const TIMES = 1000
@@ -153,7 +158,7 @@ test("a count of a thousand or more has a comma between thousands on the cards, 
       `${of("bot", "visitors")} 1,001`, "Page views 19,000", `${of("agent", "page views")} 8,000`, `${of("human", "page views")} 10,000`,
       `${of("bot", "page views")} 1,000`]) assert.ok(texts.includes(card), `${card} in ${JSON.stringify(texts)}`)
     const spotlight = (await tab.page.locator('[aria-labelledby="spot-title"]').innerText()).replace(/\s+/g, " ")
-    for (const shown of ["4,321", "+3,087", "vs. 1,234 prior", "2,500 Claude in Chrome", `1,821 ${UNNAMED}`]) {
+    for (const shown of ["4,321", "+3,087", "vs. 1,234 prior", "2,500 Claude in Chrome", `1,821 ${AUTOMATED}`]) {
       assert.ok(spotlight.includes(shown), `${shown} in the Agent block: ${spotlight}`)
     }
     const chart = (title) => tab.page.locator('[data-slot="card"]').filter({ has: tab.page.locator('[data-slot="card-title"]', { hasText: new RegExp(`^${title}$`) }) })
@@ -390,7 +395,7 @@ test("each chart takes a whole row, wide and at 485, and says when it has nothin
 test("Top agents names every agent, ten too, each in a row of its own; a long name ends with … and shows whole on hover", async () => {
   const names = ["Claude in Chrome", "ChatGPT", "ChatGPT for Chrome", "Cursor in-app browser", "Grok Bot", "Muse", "Manus",
     "Playwright", "Codex in-app browser", "An agent whose name is far too long for two lines on the axis of this chart"]
-  const agents = names.map((name, i) => ({ name, sessions: 30 - i, visitors: 30 - i, page_views: 60 - i, active_ms: 60000, pages_per_session: 2 }))
+  const agents = names.map((name, i) => ({ name, label: name, category: null, sessions: 30 - i, visitors: 30 - i, page_views: 60 - i, active_ms: 60000, pages_per_session: 2 }))
   for (const width of [1280, 485]) {
     const tab = await open({ webAnswer: { ...web, agents }, width })
     try {
@@ -420,13 +425,13 @@ test("Top agents leaves its bars room on a narrow screen: the names take what th
       assert.ok(longestBar >= chart.width * 0.4, `the longest bar takes ${Math.round(longestBar)} of ${Math.round(chart.width)} px at ${width}`)
       const valueEnds = await card.locator(".recharts-label-list text").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right))
       for (const end of valueEnds) assert.ok(end <= chart.right + 1, `a value ends inside the chart at ${width}`)
-      for (const name of web.agents.map((a) => a.name ?? UNNAMED)) assert.ok(await card.locator("foreignObject").getByText(name, { exact: true }).isVisible(), `${name} at ${width}`)
+      for (const name of web.agents.map((a) => a.label)) assert.ok(await card.locator("foreignObject").getByText(name, { exact: true }).isVisible(), `${name} at ${width}`)
     } finally { await tab.close() }
   }
 })
 
 test("Top agents picks its metric as Trends does, and each bar is its agent's number for it, most first, as the cards write it", async () => {
-  const by = (...rows) => rows.map(([name, shown]) => [name ?? UNNAMED, shown])
+  const by = (...rows) => rows.map(([name, shown]) => [web.agents.find((a) => a.name === name).label, shown])
   const expected = {  // the sample's agents (fixtures/web.json), each metric ordering them its own way
     "Sessions": by(["Claude in Chrome", "17"], [null, "9"], ["Muse", "7"], ["ChatGPT", "6"], ["Grok Bot", "5"], ["Codex in-app browser", "3"]),
     "Visitors": by(["Claude in Chrome", "5"], ["ChatGPT", "4"], ["Muse", "3"], [null, "2"], ["Grok Bot", "1"], ["Codex in-app browser", "—"]),
@@ -578,5 +583,113 @@ test("the dashboard's words name visitors Human or Agent and name no other produ
   try {
     // "user agent" is the HTTP header, not a visitor (DESIGN.md §2; check:ui's rule for the samples)
     assert.doesNotMatch(await tab.page.locator("body").innerText(), /PostHog|\bperson\b|\bpeople\b|\busers?\b(?![ -]agent)/i)
+  } finally { await tab.close() }
+})
+
+test("the Path funnel takes one step a row with example paths; on a phone it hides All and keeps its table and note in the card", async () => {
+  for (const width of [1280, 390]) {
+    const tab = await open({ width, query: "?step=%2Fpricing&step=%2Fsignup" })
+    try {
+      const funnel = tab.page.getByRole("region", { name: WORDS.funnel.title })
+      await funnel.getByRole("status").filter({ hasText: "50% completion rate" }).waitFor({ timeout: WAIT_MS })
+      const all = funnel.getByRole("columnheader", { name: `${WORDS.web.all} ${WORDS.sessions}` })
+      assert.equal(await all.isVisible(), width === 1280, `${width}: All is ${width === 1280 ? "shown" : "hidden on a phone"}`)
+      const [scroll, client] = await funnel.locator('[data-slot="table-container"]').evaluate((el) => [el.scrollWidth, el.clientWidth])
+      assert.ok(scroll <= client, `${width}: the table fits its card (${scroll} > ${client})`)
+      assert.equal(await funnel.locator("table").getByText(WORDS.funnel.denominator).count(), 0, "the note is under the table, not in its scroll")
+      assert.ok(await funnel.getByText(WORDS.funnel.denominator).isVisible())
+      await funnel.getByRole("button", { name: "Add step" }).click()
+      const places = await funnel.getByRole("textbox").evaluateAll((inputs) => inputs.map((input) => { const b = input.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y)] }))
+      assert.equal(places.length, 3)
+      assert.ok(places.every(([x, y], i) => x === places[0][0] && (i === 0 || y > places[i - 1][1])), `${width}: one step a row, top to bottom: ${JSON.stringify(places)}`)
+    } finally { await tab.close() }
+  }
+  const tab = await open()
+  try {
+    const boxes = tab.page.getByRole("region", { name: WORDS.funnel.title }).getByRole("textbox")
+    assert.deepEqual(await boxes.evaluateAll((inputs) => inputs.map((input) => [input.value, input.placeholder])), WORDS.funnel.examples.map((path) => ["", path]))
+  } finally { await tab.close() }
+})
+
+test("when the Path funnel can't load, the error stays in its card with Try again, never the page's error", async () => {
+  const tab = await open({ query: "?step=%2Fpricing&step=%2Fsignup" })
+  try {
+    const funnel = tab.page.getByRole("region", { name: WORDS.funnel.title })
+    const done = funnel.getByRole("status").filter({ hasText: "50% completion rate" })
+    await done.waitFor({ timeout: WAIT_MS })
+    await tab.page.route("**/api/funnel?*", (route) => route.fulfill({ status: 500, json: { error: "AgentCake couldn't read its database. Try again." } }))
+    await funnel.getByRole("button", { name: "Run funnel" }).click()
+    const alert = funnel.getByRole("alert").filter({ hasText: `Unable to load ${WORDS.funnel.loading}. AgentCake couldn't read its database. Try again.` })
+    await alert.waitFor({ timeout: WAIT_MS })
+    assert.equal(await funnel.getByRole("heading", { name: /Unable to load/ }).count(), 0, "no PageError heading in the card")
+    await tab.page.unroute("**/api/funnel?*")
+    await funnel.getByRole("button", { name: "Try again" }).click()
+    await done.waitFor({ timeout: WAIT_MS })
+  } finally { await tab.close() }
+})
+
+test("no label on Top agents' axis reaches past the chart's left edge, however long, in either style, wide and on a phone", async () => {
+  const agents = [{ ...web.agents[0], name: null, label: AUTOMATED, category: "automated", operator: null, form: "automated", sessions: 24 },
+    { ...web.agents[0], name: "Claude in Chrome", label: "Claude in Chrome", category: null, operator: null, form: null, sessions: 4 }]
+  for (const style of ["cake", "minimal"]) for (const width of [1280, 390]) {
+    const tab = await open({ webAnswer: { ...web, agents }, width, style })
+    try {
+      const card = tab.page.locator('[data-slot="card"]').filter({ has: tab.page.locator('[data-slot="card-title"]', { hasText: new RegExp(`^${WORDS.agentsChart}$`) }) })
+      await card.locator("foreignObject span").first().waitFor({ timeout: WAIT_MS })
+      const outside = await card.locator("foreignObject span").evaluateAll((spans) => spans.map((span) => {
+        const chart = span.closest("svg").getBoundingClientRect(), box = span.getBoundingClientRect()
+        return { text: span.textContent, by: Math.round(chart.left - box.left) }
+      }).filter(({ by }) => by > 0))
+      assert.deepEqual(outside, [], `${style} ${width}: labels cut off on the left`)
+    } finally { await tab.close() }
+  }
+})
+
+/** The upgrade note on a page (its title, joining or waiting), and what it says for each of VISIT_UPGRADE's states:
+ *  how far, or why it waits, with SERVER.md after the waiting ones. */
+const { joiningTitle, waitingTitle } = WORDS.visitUpgrade
+const upgradeNote = (page) => page.getByRole("alert").filter({ hasText: new RegExp(`^(${joiningTitle}|${waitingTitle})`) })
+const UPGRADE_SAYS = {
+  joining: `${joiningTitle} ${WORDS.visitUpgrade.joining(integer(12000 - 3480), integer(12000), PRODUCT)}`,
+  space: `${waitingTitle} ${WORDS.visitUpgrade.space(bytes(VISIT_UPGRADE.space.needed_bytes), PRODUCT)} SERVER.md.`,
+  backup: `${waitingTitle} ${WORDS.visitUpgrade.backup(PRODUCT)} SERVER.md.`,
+}
+
+test("after an upgrade from a version before 0.6.2, the first note says how far its tabs are joined into sessions, or why it waits and what to do", async () => {
+  for (const [state, upgrade] of Object.entries(VISIT_UPGRADE)) {
+    const tab = await open({ answer: { ...overview, visit_upgrade: upgrade } })
+    try {
+      const note = upgradeNote(tab.page)
+      assert.equal((await note.innerText()).replace(/\s+/g, " ").trim(), UPGRADE_SAYS[state], state)
+      assert.equal(await tab.page.getByRole("alert").first().innerText(), await note.innerText(), `${state}: the first note`)
+      assert.equal(await note.getByRole("link", { name: "SERVER.md" }).count(), upgrade.waiting ? 1 : 0, `${state}: SERVER.md only while it waits`)
+      const block = await tab.page.locator('[aria-labelledby="spot-title"]').boundingBox()
+      assert.ok((await note.boundingBox()).y < block.y, `${state}: above the numbers`)
+    } finally { await tab.close() }
+  }
+})
+
+test("the upgrade note fits a phone in either style, and none shows once every tab is joined", async () => {
+  for (const style of ["cake", "minimal"]) {
+    const tab = await open({ answer: { ...overview, visit_upgrade: VISIT_UPGRADE.space }, width: 360, style })
+    try {
+      const note = upgradeNote(tab.page)
+      assert.ok(await note.evaluate((el) => el.scrollWidth <= el.clientWidth), `${style}: the note's words wrap inside it`)
+      const [scroll, width] = await tab.page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+      assert.ok(scroll <= width, `${style}: the page doesn't scroll sideways`)
+    } finally { await tab.close() }
+  }
+  const tab = await open({ answer: { ...overview, visit_upgrade: null } })
+  try { assert.equal(await upgradeNote(tab.page).count(), 0) } finally { await tab.close() }
+})
+
+test("each agent in the Agent block links to its own label's sessions: a product's form, not the whole product", async () => {
+  const named = overview.agents_seen.filter((a) => a.name)
+  assert.ok(named.some((a) => a.label !== a.name), "the sample has a product's form (Muse · Cloud browser)")
+  const tab = await open()
+  try {
+    const links = tab.page.getByRole("list", { name: "Agents by name" }).getByRole("link")
+    assert.deepEqual(await links.evaluateAll((all) => all.map((a) => a.getAttribute("href"))),
+      named.map((a) => `#/sessions?filter=agent&agent=${encodeURIComponent(a.label)}`), "the label the count is of")
   } finally { await tab.close() }
 })

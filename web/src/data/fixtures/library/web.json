@@ -178,6 +178,10 @@
   "agents": [
     {
       "name": null,
+      "label": "Unnamed · Automated browser",
+      "category": "automated",
+      "operator": null,
+      "form": "automated",
       "sessions": 24,
       "visitors": null,
       "page_views": 100,
@@ -186,6 +190,10 @@
     },
     {
       "name": "Claude in Chrome",
+      "label": "Claude in Chrome",
+      "category": null,
+      "operator": null,
+      "form": null,
       "sessions": 4,
       "visitors": null,
       "page_views": 16,

@@ -228,8 +228,9 @@ export function SettingRow({ title, tags, desc, control }: { title: string; tags
 }
 
 /** Page columns: pages never write their own grid ratios. 3-2 = main + side; 1-1 = two equal columns; one column below
- *  lg. equalHeight: one row of cards side by side, each as tall as the tallest (cards in a row always match); without
- *  it, columns that each stack their own cards. */
+ *  lg, as wide as the page and never wider (grid-cols-1, minmax(0, 1fr): an auto column grew to its widest content, a
+ *  replay or a table, and the page cut the cards off on a phone). equalHeight: one row of cards side by side, each as
+ *  tall as the tallest (cards in a row always match); without it, columns that each stack their own cards. */
 export function Columns({ ratio, equalHeight = false, children, className }: { ratio: "3-2" | "1-1"; equalHeight?: boolean; children: ReactNode; className?: string }) {
-  return <div className={cn("grid gap-5", equalHeight ? "items-stretch" : "items-start", ratio === "3-2" ? "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "lg:grid-cols-2", className)}>{children}</div>
+  return <div className={cn("grid grid-cols-1 gap-5", equalHeight ? "items-stretch" : "items-start", ratio === "3-2" ? "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "lg:grid-cols-2", className)}>{children}</div>
 }

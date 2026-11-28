@@ -1,7 +1,9 @@
 // What a page shows before its data is there (DESIGN.md §6.3): PageLoading while /api answers, PageError when it
-// can't, and Loaded to pick between them and the page. Made of Crumb, Card and Button only.
+// can't (CardError inside a card that asks for its own data), and Loaded to pick between them and the page. Made of
+// Crumb, Card, Alert and Button only.
 import type { ReactNode } from "react"
 import { RotateCw } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import type { ApiState } from "@/data/api"
@@ -38,11 +40,24 @@ export function PageError({ title, message, onRetry }: { title: string; message:
   )
 }
 
+/** PageError inside a card whose own request failed while the rest of the page is there (the dashboard's Path
+ *  funnel): what failed and why (text) in an Alert, then Try again, as the session list says Load more failed. */
+export function CardError({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <Alert variant="destructive"><AlertDescription>{text}</AlertDescription></Alert>
+      {onRetry && <RetryButton onClick={onRetry} />}
+    </div>
+  )
+}
+
 /** The page once its data is ready; until then PageLoading, or PageError with "Try again" (none for a missing
- *  session: trying again won't bring it back). `what` names the data: "the dashboard", "this session". */
-export function Loaded<T>({ state, what, children }: { state: ApiState<T>; what: string; children: (data: T) => ReactNode }) {
+ *  session: trying again won't bring it back); inCard: CardError instead, for a card's own data. `what` names the
+ *  data: "the dashboard", "this session". */
+export function Loaded<T>({ state, what, inCard = false, children }: { state: ApiState<T>; what: string; inCard?: boolean; children: (data: T) => ReactNode }) {
   if (state.status === "ready") return <>{children(state.data)}</>
   if (state.status === "loading") return <PageLoading what={what} waiting />
-  const missing = state.error.status === 404
-  return <PageError title={`Unable to load ${what}`} message={state.error.message} onRetry={missing ? undefined : state.retry} />
+  const title = `Unable to load ${what}`, onRetry = state.error.status === 404 ? undefined : state.retry
+  if (inCard) return <CardError text={`${title}. ${state.error.message}`} onRetry={onRetry} />
+  return <PageError title={title} message={state.error.message} onRetry={onRetry} />
 }

@@ -14,6 +14,15 @@ const fixtures = path.join(web, "src", "data", "fixtures")
 /** A sample answer from src/data/fixtures/ ("session", "session/2b9e-c4", "replay/7f3a-c1/0"). */
 export const sample = (name) => JSON.parse(readFileSync(path.join(fixtures, `${name}.json`), "utf8"))
 
+/** /api/overview's and /api/sessions' visit_upgrade after an upgrade from a version before 0.6.2: joining the tabs it
+ *  recorded into sessions, or waiting to begin, for disk space for the backup it makes first or after that failed
+ *  (before it begins, every tab is still to join). The samples answer null: every tab joined. */
+export const VISIT_UPGRADE = {
+  joining: { pending_tabs: 3480, total_tabs: 12000, waiting: null, needed_bytes: null },
+  space: { pending_tabs: 12000, total_tabs: 12000, waiting: "space", needed_bytes: 1717986918 },
+  backup: { pending_tabs: 12000, total_tabs: 12000, waiting: "backup", needed_bytes: null },
+}
+
 /** The sample detail of a session, wherever it lives. */
 export function sessionSample(id) {
   const main = sample("session")

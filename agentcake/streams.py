@@ -24,7 +24,9 @@ Interfaces (writers hold store.LOCK and commit):
     read_events(con, session_id, streams, t_from, t_to)  visit_batches.py, session_replay.py, migrate.py: (ts, stream,
                                                          JSON text), oldest first, read one chunk at a time; each
                                                          event byte for byte as written; with_page=True: (ts, stream,
-                                                         JSON text, page view)
+                                                         JSON text, page view); skip_missing=True: a chunk whose file
+                                                         is not there is left out (web_time.py, for `agentcake
+                                                         session-counts` on a copy of the database alone)
     event_count(con, session_id, stream)                 collect_store.py, migrate.py: how many events a session's
                                                          stream holds
     stored_lines(con, session_id, stream)                recompress.py: (ts, text, style refs) as stored, and the
@@ -94,12 +96,14 @@ def seal(con, now_ms=None, force=False, session_id=None, cfg=SETTINGS):
     return _seal_where(con, where, args, now_ms, cfg)
 
 
-def read_events(con, session_id, streams=None, t_from=None, t_to=None, cfg=SETTINGS, with_page=False):
+def read_events(con, session_id, streams=None, t_from=None, t_to=None, cfg=SETTINGS, with_page=False,
+                skip_missing=False):
     """(ts, stream, JSON text) of a session's events, oldest first, streams merged by time (ties: the streams'
-    order, then the order the events arrived in); with_page adds each event's page view (None when it has none).
+    order, then the order the events arrived in); with_page adds each event's page view (None when it has none);
+    skip_missing leaves out a chunk whose file is not there instead of raising FileNotFoundError.
     Lazy: a chunk is read when its events are reached."""
     names = tuple(streams or cfg["streams"])
-    snap = _Snapshot(con, session_id, names, t_from, t_to, cfg)
+    snap = _Snapshot(con, session_id, names, t_from, t_to, cfg, skip_missing)
     try:
         lookup = styles.Lookup(snap.styles, cfg)
         merged = heapq.merge(*(_stream_events(snap, name, cfg) for name in names), key=itemgetter(0))
@@ -207,20 +211,30 @@ class _Snapshot:
     """What a read sees, taken in one read transaction: the chunks and open windows of a session's streams that
     touch [t_from, t_to], the stylesheets they refer to, and their files, opened at once so that a file the night
     reclaim deletes afterwards can still be read. A file deleted before it was opened means the chunks moved: the
-    snapshot is taken again (up to read_snapshot_tries times)."""
+    snapshot is taken again (up to read_snapshot_tries times). With skip_missing, the last try leaves out the chunks
+    whose file is still not there (a database copied without its replays/) instead of raising."""
 
-    def __init__(self, con, session_id, names, t_from, t_to, cfg):
+    def __init__(self, con, session_id, names, t_from, t_to, cfg, skip_missing=False):
         self.session_id, self.files = session_id, {}
         for attempt in range(cfg["read_snapshot_tries"]):
+            last = attempt == cfg["read_snapshot_tries"] - 1
             self._take(con, session_id, names, t_from, t_to, cfg)
             try:
-                for rel in {chunk.file for chunk in self.chunks}:
-                    self.files[rel] = open(os.path.join(replay_chunks.replay_dir(cfg), rel), "rb")
+                self._open(cfg, skip_missing and last)
                 return
             except FileNotFoundError:
                 self.close()
-                if attempt == cfg["read_snapshot_tries"] - 1:
+                if last:
                     raise
+
+    def _open(self, cfg, skip_missing):
+        for rel in {chunk.file for chunk in self.chunks}:
+            try:
+                self.files[rel] = open(os.path.join(replay_chunks.replay_dir(cfg), rel), "rb")
+            except FileNotFoundError:
+                if not skip_missing:
+                    raise
+        self.chunks = [chunk for chunk in self.chunks if chunk.file in self.files]
 
     def _take(self, con, session_id, names, t_from, t_to, cfg):
         marks = ",".join("?" * len(names))

@@ -184,7 +184,7 @@ class BuildTest(unittest.TestCase):
     def test_cake_additions_keep_their_evidence(self):
         grok = self.names["grok-bot"]
         self.assertEqual((grok["name"], grok["operator"], grok["evidence"], grok["sources"]),
-                         ("Grok Bot", "Anysphere", "unverified", ["cake", "botscent"]))
+                         ("Grok Bot", "xAI", "unverified", ["cake", "botscent"]))
         self.assertEqual(grok["patterns"], [{"match": "versioned", "text": "GrokAgent", "source": "cake"}])
         self.assertNotIn("grokagent", self.names)
         self.assertNotIn("evidence", self.names["claude-agent"])  # its operator documents it now

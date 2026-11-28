@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_visit_join import BS, MINUTE_MS, OTHER_VISITOR, T0, VISITOR, JoinCase, tab  # noqa: E402
 from cake_server import free_port  # noqa: E402
 from web_uploads import KEY  # noqa: E402
-from agentcake import cli, config, paths, store, visit_stats, visit_upgrade, visit_verdict  # noqa: E402
+from agentcake import cli, config, paths, store, streams, visit_stats, visit_upgrade, visit_verdict  # noqa: E402
 
 UTC = zoneinfo.ZoneInfo("UTC")
 NOW = T0 + 60 * MINUTE_MS  # an hour after the visits began: all of them in the last 7 days
@@ -108,6 +108,35 @@ class Counts(JoinCase):
         self.assertIn("across_tabs", json.loads(printed)["all"])
         for name in [tab(n) for n in range(8)] + [BS, VISITOR, OTHER_VISITOR, folder]:
             self.assertNotIn(name, printed)
+
+    def test_a_copy_of_the_database_alone_counts_without_the_replays_beside_it(self):
+        """A copy of cake.db alone, as `backups/` holds one or a site owner copies one before an upgrade: the replay
+        chunks a session's active time is followed from are not beside it, and those missing are left out. Only the
+        active time can differ from the data folder's own counts."""
+        self.send(tab(20), T0 + 300 * MINUTE_MS, page={})  # two tabs shown at once: their active time is followed
+        self.send(tab(21), T0 + 301 * MINUTE_MS, page={})  # from the chunks (web_time.visible_spans)
+        self.send(tab(20), T0 + 302 * MINUTE_MS, seq=1)
+        self.assertGreater(streams.seal(self.con, T0 + 400 * MINUTE_MS, force=True), 0)
+        self.con.commit()
+        self.con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.assertTrue(os.listdir(os.path.join(os.environ["CAKE_HOME"], "replays")))
+        folder = tempfile.mkdtemp(prefix="cake-copy-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        copy = os.path.join(folder, "cake.db")
+        shutil.copyfile(paths.db_file(), copy)
+        printed = {}
+        for name, path in (("data folder", paths.db_file()), ("copy", copy)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["session-counts", "--db", path]), 0, name)
+            printed[name] = json.loads(out.getvalue())
+        self.assertEqual(os.listdir(folder), ["cake.db"])
+        for found in printed.values():
+            self.assertGreater(found["all"]["across_tabs"]["tabs"]["sessions_with_several"], 0)
+            for block in found.values():  # the last 7 days by this computer's clock, and all time
+                for way in block.values():
+                    way.pop("active_time_ms")
+        self.assertEqual(printed["copy"], printed["data folder"])
 
     def test_a_database_an_agentcake_runs_on_is_read_beside_it_never_immutable(self):
         """Immutable, SQLite takes no lock and reads no write-ahead log: only for a database nothing writes meanwhile.

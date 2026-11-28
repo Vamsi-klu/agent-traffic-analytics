@@ -138,7 +138,9 @@
   "delete_reclaim": "replay space given back: {deleted} chunk files deleted, {compacted} compacted, {bytes:,} bytes",
   "delete_not_rewritten": "{file} could not be rewritten ({error}): what was deleted may leave traces in its free space until it is. Free some disk space and run the same command again.",
   "delete_wal_busy": "a reader still had the write-ahead log of {file} open, so it still holds old pages; run the same command again to empty it.",
-  "delete_api_bad_body": "To delete specific sessions, send {{\"sessions\": [\"<session id>\", ...]}}. Session IDs can contain only letters and digits. To delete every session, send {{\"all\": true}}.",
+  "delete_backup_failed": "{file} could not be cleaned ({error}), so it still holds what was deleted here; run the same command again to clean it.",
+  "delete_log_failed": "{log} could not be rewritten ({error}), so it still names what was deleted; run the same command again.",
+  "delete_api_bad_body": "To delete the session a replay page shows, send {{\"visit\": \"<session id>\"}}. To delete specific sessions, send {{\"sessions\": [\"<session id>\", ...]}}. Session IDs can contain only letters and digits. To delete every session, send {{\"all\": true}}.",
 
   "secret_exists": "secret already exists: {path} (not printed)",
   "secret_created": "secret created: {path} (mode 600, not printed). Give the same value to your site's server with: {command} secret print",

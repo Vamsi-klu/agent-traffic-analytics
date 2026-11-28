@@ -36,5 +36,5 @@ export function DashboardFunnel({ range }: { range: DateRange }) {
 function ReportRequest({ range, steps }: { range: DateRange; steps: string[] }) {
   // The applied query keys this component so a new result starts with the loading state.
   const data = useApi((signal) => api.funnel(range, steps, signal), [])
-  return <Loaded state={data} what={WORDS.funnel.loading}>{(report) => <FunnelResults report={report} />}</Loaded>
+  return <Loaded state={data} what={WORDS.funnel.loading} inCard>{(report) => <FunnelResults report={report} />}</Loaded>
 }

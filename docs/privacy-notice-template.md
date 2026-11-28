@@ -5,20 +5,23 @@ AgentCake, written from what AgentCake records ([`PRIVACY.md`](../PRIVACY.md)). 
 whether you need their consent before recording, and how long you may keep what you record depend on the laws where
 you and your visitors are. Have it checked by someone who can advise you on them.
 
-How to use it: copy the text between the lines into your privacy notice, replace each `[bracketed]` part, and delete
-the sentences that do not apply to your site (for example the server middleware sentence when your server does not
-run AgentCake's middleware). Keep it in step with how you set AgentCake up: if you ask visitors before recording, say
-so; if you chose a retention period, give it. AgentCake records the country, region, and city only when it runs on a
-server with `trust_lb` on.
+How to use it: copy the text between the lines into your privacy notice, replace each `[bracketed]` part, and delete the
+sentences that do not apply to your site (for example the server middleware sentence when your server does not run
+AgentCake's middleware). Keep it in step with how you set AgentCake up: if you ask visitors before recording, say so; if
+you chose a retention period, give it. AgentCake reads visitors' IP addresses from page uploads only when it runs on a
+server whose load balancer passes them on, with `trust_lb` on. It then checks them against published ranges, hashes them
+and looks up the country, region, and city. If you import your web server's logs (`agentcake logs import`), it also
+looks up and hashes the addresses in them.
 
 ---
 
 ### Telling AI agents from human visitors (AgentCake)
 
-[Site name] uses AgentCake, a program [we run / [operator] runs for us] on [our own server / a server we control],
-to find out whether a visit to this website was made by a human or by an AI agent (software that uses websites on
-someone's behalf), and which agent. We use this to [understand how AI agents use our site / protect our forms and
-checkout from automated use / describe the purpose]. AgentCake does not try to identify who you are.
+[Site name] uses AgentCake, a program [we run / [operator] runs for us] on [our own server / a server we control].
+AgentCake looks for signs that a human, an AI agent or both used this website during a visit, and names the agent when
+it can. An AI agent is software that uses websites on someone's behalf. We use this to [understand how AI agents use our
+site / protect our forms and checkout from automated use / describe the purpose]. AgentCake does not try to identify who
+you are.
 
 **What is recorded during a visit** [after you agree to it in our cookie and consent settings]:
 
@@ -51,10 +54,16 @@ cookies, and your IP address. Our server checks your IP address against publishe
 services. The server also looks up the country, region, and city of the address, and then discards the address. Only
 these results are kept, together with salted hashes of the address and its network. The hashes use a random key that
 is replaced every [30] days. The hashes show whether two requests came from the same address or network. A hash can't
-be reversed to reveal your IP address. AgentCake sets no cookies. It keeps a random visit identifier in your browser's
-session storage, which is deleted when you close the tab, and a random visitor identifier in your browser's local
-storage, which it uses only to count how many visitors the site has and which is deleted a year after your last
-visit[, together with the code made from our identifier for your account, which is deleted when you sign out].
+be reversed to reveal your IP address. AgentCake sets no cookies. It keeps random identifiers in your browser's storage.
+Two are for the tab and for its part of your visit, and are cleared when you close the tab. One is for the visit, which
+your tabs of our site share when your browser allows it. Another is a visitor identifier for this browser, which
+AgentCake uses to count how many visitors the site has. With them, it keeps when the visit began and was last active.
+Your browser may also keep part of the visit record in the tab until it has been sent. When no tab of our site has had
+activity for 30 minutes, or the visit began more than 24 hours ago, your next activity starts a new visit with a new
+identifier. If more than a year passes without a page view on our site in this browser, the next page view gets a new
+visitor identifier.[ If you sign in, AgentCake also keeps, with the visitor identifier, a code made from our identifier
+for your account. When you sign out, AgentCake deletes the code it keeps with your visitor identifier and gives you new
+visit and visitor identifiers. Visits recorded while you were signed in keep that code.]
 
 **Where it is kept, and who receives it**: on [our server in [country or region] / describe where]. AgentCake does
 not send what it records about your visit to anyone else, including the makers of AgentCake: no website traffic,
@@ -80,10 +89,26 @@ erasure, objection, complaint to [supervisory authority]].]
 - **Consent**: AgentCake records nothing until the page script runs. To record only after consent, add the script
   after the visitor agreed, or add it with `data-consent="required"` and call `window.cake.start()` then; call
   `window.cake.stop()` when they refuse or withdraw (`PRIVACY.md`, "Consent").
-- **Deletion requests**: `agentcake delete --session <id>` or `--visitor <session id>` deletes a session, every tab
-  of it, everywhere in AgentCake's data folder, while it runs. A visitor cannot read their session's identifier from
-  your site unless your consent settings show it (`localStorage.cake_bsid`, or the tab's `sessionStorage.cake_sid`);
-  otherwise find the session on the dashboard by its time and pages. Copies outside the data folder (your own backups and snapshots) are yours to handle.
+- **Deletion requests**: open the session in Session replay, choose **Delete session** and confirm. That deletes the
+  session, every tab of it, from AgentCake's database, replay files, backups and log. If AgentCake says that some data
+  may be left, choose **Delete session** again before you leave the page. Any other copies you keep, such as your own
+  backups and snapshots, are yours to handle.
+  - **To find the session**: in Session replay, choose **All** with no other filter, and a date range that includes the
+    start of the visit. The list shows when each session started, in the time zone set in Settings. Convert the
+    visitor's time to that time zone, then look at the sessions that started around or before it. To list only the
+    sessions that viewed one of their pages, choose the same date range on the dashboard. In the Paths table, choose
+    All, then select that page's path. If it isn't listed and the table has **Show all**, choose that first. Open the
+    likely sessions and check **Pages visited** to find the visitor's. If several still match, ask the visitor for
+    another detail.
+  - **With an identifier from the visitor**: your consent settings can show a visitor one of two identifiers.
+    `localStorage.cake_bsid` names the whole session, and `sessionStorage.cake_sid` names one tab's part of it. Your
+    site has to read the identifier before calling `window.cake.stop()`, which clears it. With the current page
+    script, a later visit gets new identifiers, so the visitor needs the one shown during the visit they want deleted.
+    To preview the deletion, run `agentcake delete --visitor <identifier> --dry-run`, with the visitor's identifier in
+    place of `<identifier>`. To delete, run the same command without `--dry-run`. It deletes the whole session. With a
+    tab's identifier, the command can also delete other sessions that an older page script recorded under that
+    identifier (`PRIVACY.md`, "Deleting"). If the command reports a cleanup problem, follow its message and run it
+    again.
 - **Signed-in visitors**: the bracketed sentences about the account identifier apply only if your site calls
   `window.cake.identify(<your id for the visitor>)` after sign-in and `window.cake.reset()` at sign-out. The code is the
   SHA-256 hash of your site key and that id, made in the visitor's browser. Your site key is public (it is in your
