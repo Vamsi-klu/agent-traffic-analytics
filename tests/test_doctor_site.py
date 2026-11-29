@@ -65,6 +65,10 @@ class Site(unittest.TestCase):
     def line(self, name):
         return self.checks()[wording.text(name)]
 
+    def script_ok(self, src):
+        make_site("static", self.folder, f'<script src="{src}" data-site="{SITE_KEY}" defer></script>')
+        return self.line("doctor_site_script")
+
     def remove_line(self, relative, needle):
         path = os.path.join(self.folder, relative)
         with open(path, encoding="utf-8") as f:
@@ -325,14 +329,37 @@ class ServerMode(Site):
 
     def test_pages_loading_the_script_from_the_sites_own_path_pass(self):
         self.connect("static")
-        ok, info = self.line("doctor_site_script")
-        self.assertIs(ok, True, info)
+        self.assertIs(self.line("doctor_site_script")[0], True)
+
+    def test_pages_loading_it_from_the_sites_own_domain_pass(self):
+        cases = ((DOMAIN, "/cake", ("/cake/cake.js", f"https://{DOMAIN}/cake/cake.js", f"https://www.{DOMAIN}/cake/cake.js",
+                                    f"https://{DOMAIN}/cake/c.js", f"https://www.{DOMAIN}/cake/c.js")),
+                 ("www." + DOMAIN, "/cake", (f"https://www.{DOMAIN}/cake/cake.js", f"https://{DOMAIN}/cake/cake.js")),
+                 ("BrewBean.Example", "/cake", ("https://BrewBean.Example/cake/cake.js",
+                                                "https://www.BrewBean.Example/cake/cake.js", f"https://{DOMAIN}/cake/cake.js")),
+                 ("WWW.BrewBean.Example", "/cake", ("https://WWW.BrewBean.Example/cake/cake.js",
+                                                    "https://BrewBean.Example/cake/cake.js", f"https://{DOMAIN}/cake/cake.js")),
+                 (DOMAIN, "", ("/cake.js", f"https://{DOMAIN}/cake.js", f"https://www.{DOMAIN}/cake.js")))
+        for domain, prefix, srcs in cases:
+            self.settings(public_listen="0.0.0.0:8080", path_prefix=prefix, site_domain=domain)
+            for src in srcs:
+                with self.subTest(domain=domain, prefix=prefix, src=src):
+                    self.assertIs(self.script_ok(src)[0], True)
 
     def test_pages_still_loading_it_from_127_0_0_1_fail(self):
-        tag = f'<script src="{config.base_url()}/cake.js" data-site="{SITE_KEY}" defer></script>'
-        make_site("static", self.folder, tag)
-        ok, _ = self.line("doctor_site_script")
-        self.assertIs(ok, False)
+        for src in (f"{config.base_url()}/cake.js", f"https://stats.{DOMAIN}/cake/cake.js", "https://other.example/cake/cake.js"):
+            with self.subTest(src=src):
+                self.assertIs(self.script_ok(src)[0], False)
+
+    def test_empty_site_domain_adds_no_malformed_urls(self):
+        for domain in ("", "   ", "www.", "WWW."):
+            with self.subTest(domain=domain):
+                self.settings(public_listen="0.0.0.0:8080", path_prefix="/cake", site_domain=domain)
+                self.assertEqual(doctor_site.script_addresses(config.load_cfg()), ["/cake/cake.js", "/cake/c.js"])
+
+    def test_local_mode_rejects_own_domain_url(self):
+        self.settings()
+        self.assertIs(self.script_ok(f"https://{DOMAIN}/cake.js")[0], False)
 
 
 class SubdomainRoute(Site):
@@ -343,29 +370,20 @@ class SubdomainRoute(Site):
         super().setUp()
         self.settings(public_listen="127.0.0.1:8080", path_prefix="/cake", public_url=self.PUBLIC_URL)
 
-    def tag(self, src):
-        return f'<script src="{src}" data-site="{SITE_KEY}" defer></script>'
-
     def test_pages_loading_the_script_from_public_url_pass(self):
-        make_site("static", self.folder, self.tag(self.PUBLIC_URL + "/cake/cake.js"))
-        ok, info = self.line("doctor_site_script")
-        self.assertIs(ok, True, info)
+        self.assertIs(self.script_ok(self.PUBLIC_URL + "/cake/cake.js")[0], True)
 
     def test_pages_still_on_the_same_site_path_pass_while_a_site_moves(self):
-        make_site("static", self.folder, self.tag("/cake/cake.js"))
-        ok, info = self.line("doctor_site_script")
-        self.assertIs(ok, True, info)
+        self.assertIs(self.script_ok("/cake/cake.js")[0], True)
 
     def test_pages_loading_it_from_another_subdomain_fail(self):
-        make_site("static", self.folder, self.tag("https://stats." + DOMAIN + "/cake/cake.js"))
-        ok, _ = self.line("doctor_site_script")
-        self.assertIs(ok, False)
+        for src in (f"https://stats.{DOMAIN}/cake/cake.js", "https://other.example/cake/cake.js"):
+            with self.subTest(src=src):
+                self.assertIs(self.script_ok(src)[0], False)
 
     def test_a_computer_that_names_the_server_takes_public_url_too(self):
         self.settings(public_url=self.PUBLIC_URL, path_prefix="/cake")  # no public_listen: not the server itself
-        make_site("static", self.folder, self.tag(self.PUBLIC_URL + "/cake/cake.js"))
-        ok, info = self.line("doctor_site_script")
-        self.assertIs(ok, True, info)
+        self.assertIs(self.script_ok(self.PUBLIC_URL + "/cake/cake.js")[0], True)
 
 
 def run_doctor(folder=None, url=None):
