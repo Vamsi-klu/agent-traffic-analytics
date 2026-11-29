@@ -11,8 +11,9 @@ takeovers.py: splices of the lab's human-like scripts and of its Claude in Chrom
 human side always a real person, and of Claude in Chrome with PostHog's probably-human units; PostHog's mixed
 replays; CAKE_HOME sessions with recorded hand-offs; the recorder's hand-offs, scored against the stretches between
 their marks), "recorded_cohorts" (the cohort table of chosen labels, recorded_cohorts.py: it only reports, every
-session stays in every pool), "baselines" (baselines.py), "layers" (layers.py), "humans" (humans.py), "bots" (bots.py)
-and "store_sessions" (N1's page views and tokens).
+session stays in every pool), "grok_bot_cohorts" (Grok Bot counts from a CAKE_HOME, recorded_cohorts.py), "baselines"
+(baselines.py), "layers" (layers.py), "humans" (humans.py), "bots" (bots.py) and "store_sessions" (N1's page views and
+tokens).
 
 PostHog's data is split as the behaviour model's study split it: the validation set is every session that holds a mixed replay or a Claude
 in Chrome unit; its splices pair those Claude in Chrome units with its own probably-human units, and the dev set's
@@ -45,10 +46,14 @@ def build(data, settings, limit_s, with_logistic=True):
                                            lambda unit, group: posthog_truth(unit, group, settings))
     lab_segments = {run: {"segment_group": s["segment_group"], "events": s["raw"]} for run, s in lab.items()}
     handoffs = _recorded_handoffs(data["recorded"], rows["recorded"], limit_s)
-    takeover_rows = {**_takeovers(lab, data, posthog, settings, limit_s), "recorded_handoffs": list(handoffs.values())}
+    store_handoffs = {s["h"]: _handoff_row(s["evidence"], s["truth"][SPLICE_TRUTH], limit_s)
+                      for s in data["store"] if s["truth"].get(SPLICE_TRUTH)}
+    takeover_rows = {**_takeovers(lab, data, posthog, settings, limit_s, store_handoffs),
+                     "recorded_handoffs": list(handoffs.values())}
     return {"rows": rows,
             "recorded_cohorts": recorded_cohorts.build(rows["recordings"] + rows["recorded"], handoffs,
                                                        settings["recorded"]["mode_cohorts"], limit_s),
+            "grok_bot_cohorts": recorded_cohorts.grok_bot(rows["store"], store_handoffs, limit_s),
             "segments": {"single_source": segments.single_source(lab_segments, settings) if lab else [],
                          "lab_splices": segments.splices(lab_segments, settings, with_logistic) if lab else []},
             "takeovers": takeover_rows,
@@ -84,7 +89,7 @@ def _heldout_sessions(data, rows, settings):
             for r, events, raw_input, touch in found if r["truth"].get("class") in ("human", "agent") and events]
 
 
-def _takeovers(lab, data, posthog, settings, limit_s):
+def _takeovers(lab, data, posthog, settings, limit_s, store_handoffs):
     group = settings["lab"]
     cic_raw = [(run, s["raw"]) for run, s in lab.items() if s["segment_group"] == group["splice_agent"]]
     humanlike = [(run, s["raw"]) for run, s in lab.items() if s["segment_group"] == group["splice_humanlike"]
@@ -92,9 +97,7 @@ def _takeovers(lab, data, posthog, settings, limit_s):
     humans_raw = [(r["h"], r["raw"]) for r in data["recordings"] if splice.usable(r["raw"])]
     out = {"lab_splices": takeovers.splice_rows(humanlike, humans_raw, True, limit_s),
            "recording_splices": takeovers.splice_rows(cic_raw, humans_raw, True, limit_s),
-           "store": [takeovers.session_row(s["evidence"], _who_at(s["truth"][SPLICE_TRUTH]),
-                                           splice.boundaries(s["truth"][SPLICE_TRUTH]), limit_s)
-                     for s in data["store"] if s["truth"].get(SPLICE_TRUTH)]}
+           "store": list(store_handoffs.values())}
     if posthog:
         out.update(_posthog_takeovers(lab, posthog, settings, limit_s))
     return out
@@ -105,9 +108,12 @@ def _recorded_handoffs(items, rows, limit_s):
     of each stretch that follows the other side's (splice.boundaries, as for a T5 session of a CAKE_HOME), by
     short hash (the cohort table counts its labels' hand-offs)."""
     evidence = {r["id"]: r["evidence"] for r in rows}
-    return {item["h"]: takeovers.session_row(evidence[item["h"]], _who_at(item["stretches"]),
-                                           splice.boundaries(item["stretches"]), limit_s)
+    return {item["h"]: _handoff_row(evidence[item["h"]], item["stretches"], limit_s)
             for item in items if item["stretches"]}
+
+
+def _handoff_row(evidence, stretches, limit_s):
+    return takeovers.session_row(evidence, _who_at(stretches), splice.boundaries(stretches), limit_s)
 
 
 def _posthog_takeovers(lab, posthog, settings, limit_s):
