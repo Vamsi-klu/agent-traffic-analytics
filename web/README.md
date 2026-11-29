@@ -7,8 +7,12 @@ npm run dev # http://127.0.0.1:5179/ (answers /api from the fixtures)
 npm run build # type-check + dist/ (the app) + check:dist  
 npm run check:ui # UI rules + DESIGN.md token table + check:schemas  
 npm test # node --test on scripts/\*.test.mjs and tests/\*.test.mjs: the schema checker, the fixture /api, check:dist,  
-# and the pages in Chromium (tests/: home, dashboard, the session list, the session and replay pages,  
-# the registration card, light under a dark system)  
+
+
+# and the pages in Chromium (tests/: home, dashboard, the session list, the session and replay pages,
+
+# the registration card, light under a dark system)
+
 npm run visual # pixel diff of the component overview + 9 pages against visual/baseline/  
 npm run visual:update # accept the current look as the baseline (commit it with the change)  
 npm run shots -- <dir> # 1280px and 485px screenshots of every page, fails on horizontal scroll  
@@ -49,6 +53,6 @@ The pages hold no data. Each page asks cake for JSON through `src/data/api.ts` (
 
 The dashboard and the session list are shot on real data: `fixtures/library/` holds cake's own answers (`overview.json`, `sessions.json`, `setup.json`) on a fixed test library of recorded visits that the maintainers keep with their recordings (two cake.js visits and the lab's 26 sessions), all made at one fixed moment in one time zone, so the wall-clock words ("Today 09:28") never move; `fixtures/setup.json` is a fresh AgentCake's answer (nothing recorded: the onboarding), `fixtures/register/first-run.json` its registration card, and `fixtures/register.json` the same AgentCake once it has registered (a made-up registration written in, as a test tool does), which every other page is shown behind. The maintainers write all six again after a change to the API or to how cake judges (then `npm run visual:update`). `scripts/fixture-api.mjs` answers from `library/` first when asked to (`serve(dist, { fixtures: "library" })`, the dashboard's and the session list's shots); every other sample is the design's.
 
-The fixtures exist only for screenshots and development: `scripts/fixture-api.mjs` answers `/api` from them in \`npm run visual`, `npm run shots`, `npm run dev`, `npm run preview` and `npm test\` (same routes, filters and errors as cake). A schema's samples are `fixtures/<endpoint>.json` and every file under `fixtures/<endpoint>/`: more sessions in `session/<id>.json`, and each recorded replay in `replay/<id>/<n>.json`, one file per chunk. The replays are real: cake.js recorded them in the shop (the demo shop until 0.4.0, now the test site in tests/site), read back with cake's own `streams.read_events` (`node scripts/replay-fixtures.mjs` re-records them; what is typed is masked by cake.js and checked absent). The build never includes the fixtures, and `scripts/check-dist.mjs` (the last step of `npm run build`) fails if any sample session shows up in `dist/`. A change to the contract changes all three parts, and the Python side with them.
+The fixtures exist only for screenshots and development: `scripts/fixture-api.mjs` answers `/api` from them in \\`npm run visual`, `npm run shots`, `npm run dev`, `npm run preview` and `npm test\` (same routes, filters and errors as cake). A schema's samples are `fixtures/<endpoint>.json` and every file under `fixtures/<endpoint>/`: more sessions in `session/<id>.json`, and each recorded replay in `replay/<id>/<n>.json`, one file per chunk. The replays are real: cake.js recorded them in the shop (the demo shop until 0.4.0, now the test site in tests/site), read back with cake's own `streams.read_events` (`node scripts/replay-fixtures.mjs` re-records them; what is typed is masked by cake.js and checked absent). The build never includes the fixtures, and `scripts/check-dist.mjs` (the last step of `npm run build`) fails if any sample session shows up in `dist/`. A change to the contract changes all three parts, and the Python side with them.
 
 The replay page plays rrweb-player 2.0.0-alpha.18, which cake ships in `agentcake/static/` and serves under `/static/`; the pages load it at run time (no npm copy). The dev, preview, screenshot and test servers serve the same two files (`scripts/cake-static.mjs`). DESIGN.md §6.4 describes how the page reads chunks, labels the cursor and says why a replay is missing.
