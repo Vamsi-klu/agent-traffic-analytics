@@ -239,8 +239,8 @@ class AddressesTest(unittest.TestCase):
 
     def test_unlisted_loopback_and_invalid_addresses(self):
         empty = self.snapshot.match_ip(TEST_NET)
-        self.assertEqual((empty["range"], empty["cloud"], empty["cdn"], empty["relay"], empty["verifies"]),
-                         (None, None, None, None, []))
+        self.assertEqual((empty["range"], empty["cloud"], empty["cdn"], empty["relay"],
+                          empty["verifies"], empty["ranges"]), (None, None, None, None, [], []))
         self.assertIsNone(self.snapshot.match_ip("127.0.0.1")["range"])
         for bad in ("not an address", "", None, "999.1.1.1"):
             self.assertIsNone(self.snapshot.match_ip(bad))

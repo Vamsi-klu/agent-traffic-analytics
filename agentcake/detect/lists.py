@@ -15,7 +15,7 @@ release's own.
                              people also use by hand; by_design: the environment rules that browser matches by
                              design, measured), a dict with id None and `conflict` when the User-Agent declares
                              several, or None
-    .match_ip(address)   -> {range, range_id, range_kind, operator, verifies, cloud, cdn, relay}; None if not an address
+    .match_ip(address)   -> {range, range_id, range_kind, operator, verifies, ranges, cloud, cdn, relay}; else None
     .signer(host)        -> {host, name, ..., keys, keys_fetched_at} or None; .key_directories() -> {host: [JWK]}
     .status(max_age_days, today) -> {built, age_days, max_age_days, stale, location, sources, skipped}
     network_span(block)  -> (IP version, first address, last address) of a published block, as ipaddress reads it
@@ -156,12 +156,13 @@ def _inside(span, other):
 
 
 def _address(value):
-    """The address, with an IPv4-mapped IPv6 one (::ffff:a.b.c.d) read as the IPv4 it carries; None if not one."""
+    """(IP version, integer value) of an address, with ::ffff:a.b.c.d read as its IPv4; None if not an address."""
     try:
         address = ipaddress.ip_address(str(value).strip())
     except ValueError:
         return None
-    return getattr(address, "ipv4_mapped", None) or address
+    address = getattr(address, "ipv4_mapped", None) or address
+    return address.version, int(address)
 
 
 class Lists:
@@ -273,30 +274,30 @@ class Lists:
     # addresses -----------------------------------------------------------------------------------------------------
 
     def match_ip(self, value):
-        """The first agent or bot range holding the address, and whether it is a relay, a CDN or a cloud."""
-        address = _address(value)
-        if address is None:
+        """Every published agent or bot range holding the address, and whether it is a relay, a CDN or a cloud."""
+        parsed = _address(value)
+        if parsed is None:
             return None
-        number = int(address)
-        found = {"range": None, "range_id": None, "range_kind": None, "operator": None, "verifies": [],
+        found = {"range": None, "range_id": None, "range_kind": None, "operator": None, "verifies": [], "ranges": [],
                  "cloud": None, "cdn": None, "relay": None}
         for block in self._ranges:
-            if not block.contains(address.version, number):
+            if not block.contains(*parsed):
                 continue
-            if block.kind in PUBLISHED_KINDS and found["range"] is None:
-                found.update(range=block.label, range_id=block.id, range_kind=block.kind, operator=block.operator,
-                             verifies=list(block.verifies))
+            if block.kind in PUBLISHED_KINDS:
+                item = {"range": block.label, "range_id": block.id, "range_kind": block.kind,
+                        "operator": block.operator, "verifies": list(block.verifies)}
+                if not found["ranges"]:
+                    found.update(item)
+                found["ranges"].append(item)
+                found["verifies"] = list(dict.fromkeys(found["verifies"] + block.verifies))
             elif block.kind in NETWORK_KINDS and found[block.kind] is None:
                 found[block.kind] = block.label
         return found
 
     def first_range(self, value):
         """(label, kind) of the first range of any kind holding the address: 0.3.3's published_range()."""
-        address = _address(value)
-        if address is None:
-            return None
-        number = int(address)
-        return next(((b.label, b.kind) for b in self._ranges if b.contains(address.version, number)), None)
+        parsed = _address(value)
+        return next(((b.label, b.kind) for b in self._ranges if b.contains(*parsed)), None) if parsed else None
 
     def raw_ranges(self):
         return self._raw_ranges

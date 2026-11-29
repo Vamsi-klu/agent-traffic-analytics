@@ -282,10 +282,11 @@ def _verify_name(entry, evidence, lists_, found, signed):
     if network is None:
         found.add(_no_address(evidence.get("address_check") or {}))
         return self_reported
-    if entry["id"] in (network.get("verifies") or []):
-        found.add(reason("verify.ip-range", "collector", network["range_id"], range=network["range"],
-                         operator=network["operator"], name=entry["name"]))
-        found.candidate(entry, "ip", "ip_range", range=network["range_id"])
+    matched = next((item for item in _published_ranges(network) if entry["id"] in (item.get("verifies") or [])), None)
+    if matched:
+        found.add(reason("verify.ip-range", "collector", matched["range_id"], range=matched["range"],
+                         operator=matched["operator"], name=entry["name"]))
+        found.candidate(entry, "ip", "ip_range", range=matched["range_id"])
         return {"entry": entry, "status": VERIFIED, "via": "ip", "evidence": ("ip_range",)}
     infrastructure = _agent_range(network, found)  # an operator's agent range settles the infrastructure anyway
     publishers = [spec for spec in lists_.raw_ranges() if entry["id"] in spec.get("verifies", [])]
@@ -315,14 +316,24 @@ def _with_range(result, infrastructure):
     return dict(result, infrastructure=infrastructure, evidence=result["evidence"] + ("ip_range",))
 
 
+def _published_ranges(network):
+    """Every published agent or bot range holding the address (older stored rows hold only the top-level fields)."""
+    if not network:
+        return ()
+    if network.get("ranges") is not None:
+        return network["ranges"]
+    return (network,) if (network.get("range_id") or network.get("range_kind") or network.get("verifies")) else ()
+
+
 def _agent_range(network, found):
     """The published agent range holding the address as the operator's infrastructure, its reason listed; None when
     the address is in none."""
-    if (network or {}).get("range_kind") != AGENT:
+    matched = next((item for item in _published_ranges(network) if item.get("range_kind") == AGENT), None)
+    if not matched:
         return None
-    found.add(reason("verify.ip-agent-range", "collector", network["range_id"], range=network["range"],
-                     operator=network["operator"]))
-    return {"operator": network["operator"], "range": network["range"], "range_id": network["range_id"]}
+    found.add(reason("verify.ip-agent-range", "collector", matched["range_id"], range=matched["range"],
+                     operator=matched["operator"]))
+    return {"operator": matched["operator"], "range": matched["range"], "range_id": matched["range_id"]}
 
 
 def _infrastructure(evidence, found):
@@ -334,9 +345,10 @@ def _infrastructure(evidence, found):
     infrastructure = _agent_range(network, found)
     if infrastructure:
         return {"infrastructure": infrastructure, "evidence": ("ip_range",)}
-    if network.get("range_kind") == BOT:
-        found.add(reason("verify.ip-bot-range", "collector", network["range_id"], range=network["range"],
-                         operator=network["operator"]))
+    bot = next((item for item in _published_ranges(network) if item.get("range_kind") == BOT), None)
+    if bot:
+        found.add(reason("verify.ip-bot-range", "collector", bot["range_id"], range=bot["range"],
+                         operator=bot["operator"]))
     return {}
 
 
