@@ -113,7 +113,7 @@ function DashboardBody({ o, web, range, agentEver, demoOnly }: {
         <Alert variant="warn"><Network aria-hidden /><AlertTitle>{WORDS.addressCheck.title}</AlertTitle>
           <AlertDescription><>{WORDS.addressCheck.text(integer(o.address_check.cdn), integer(o.address_check.sessions), PRODUCT_NAME)} <DocumentLink path="SERVER.md" />.</></AlertDescription></Alert>
       )}
-      {counts.agent > 0 || agentEver ? <Spotlight overview={o} /> : <SpotlightEmpty />}
+      {counts.agent > 0 || agentEver ? <Spotlight overview={o} range={range} /> : <SpotlightEmpty />}
       <Totals o={o} web={web} demoOnly={demoOnly} />
       <div className="mt-8 flex flex-col gap-5">
         <PageHeader as="h2" title={WORDS.deepDive} />
