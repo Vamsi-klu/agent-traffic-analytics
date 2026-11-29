@@ -91,6 +91,13 @@ class View(unittest.TestCase):
         self.addCleanup(con.close)
         self.assertEqual(log_report.last(con)["format"], "nginx-agentcake")
 
+    def test_read_envelope_keeps_omitted_missing_distinct_from_empty_list(self):
+        explicit = edge_api.read_envelope(envelope(format_name="nginx-custom"))
+        self.assertEqual(explicit["fields"]["missing"], [])
+        for extra in ({}, {"fields": {}}, {"fields": {"missing": "not-a-list"}}):
+            raw = json.dumps({"v": logs.ENVELOPE_VERSION, "run": "r", "format": "nginx-custom", "records": [], **extra}).encode()
+            self.assertIsNone(edge_api.read_envelope(raw)["fields"]["missing"], extra)
+
 
 class LogLinesAreJudged(unittest.TestCase):
     """The sessions a request's log lines were kept for are judged as soon as it is answered: a log line moves no
@@ -154,6 +161,66 @@ class LogLinesAreJudged(unittest.TestCase):
         view = self.views[0]
         self.assertEqual(self.post_lines((view.opened_ms, "192.0.2.200", view.path))["matched"], 0)
         self.assertEqual(seen, [])
+
+    def post_envelope(self, payload):
+        body = json.dumps(payload).encode()
+        header = sign(srv_secret(), body, int(time.time() * MS_PER_S))
+        return edge_api.receive(Request(edge_api.ROUTE, {}, headers_of({HEADER: header}), body))
+
+    def session_verdict(self):
+        con = store.db()
+        try:
+            row = con.execute("SELECT verdict_class, reasons FROM sessions WHERE id=?", (self.SESSION,)).fetchone()
+            return row[0], {r["id"] for r in json.loads(row[1] or "[]")}
+        finally:
+            con.close()
+
+    def test_headless_sec_ch_ua_from_log_rejudges_visit_as_agent(self):
+        view = self.views[0]
+        answer = self.post_envelope({
+            "v": logs.ENVELOPE_VERSION, "run": "r1", "format": "nginx-agentcake",
+            "fields": {"missing": [], "empty": []},
+            "records": [{"t": view.opened_ms, "ip": self.person.ip, "m": "GET", "u": view.path, "s": 200,
+                         "h": SITE_HOST, "sc": "https",
+                         "hd": {"user-agent": self.person.ua, "sec-ch-ua": '"HeadlessChrome";v="149"'}}],
+        })
+        self.assertEqual((answer.status, json.loads(answer.body)["matched"]), (200, 1))
+        verdict_class, reasons = self.session_verdict()
+        self.assertEqual(verdict_class, "agent")
+        self.assertIn("env.auto.headless-ua-server", reasons)
+
+    def test_cross_site_landing_from_log_records_reason(self):
+        view = self.views[0]
+        answer = self.post_envelope({
+            "v": logs.ENVELOPE_VERSION, "run": "r2", "format": "nginx-agentcake",
+            "fields": {"missing": [], "empty": []},
+            "records": [{"t": view.opened_ms, "ip": self.person.ip, "m": "GET", "u": view.path, "s": 200,
+                         "h": SITE_HOST, "sc": "https",
+                         "hd": {"user-agent": self.person.ua, "sec-fetch-site": "cross-site",
+                                "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}}],
+        })
+        self.assertEqual((answer.status, json.loads(answer.body)["matched"]), (200, 1))
+        _, reasons = self.session_verdict()
+        self.assertIn("env.ext.cross-site-landing", reasons)
+
+    def test_custom_format_omitting_fields_does_not_false_positive_cross_site_landing(self):
+        view = self.views[0]
+        answer = self.post_envelope({
+            "v": logs.ENVELOPE_VERSION, "run": "r3", "format": "nginx-custom",
+            "records": [{"t": view.opened_ms, "ip": self.person.ip, "m": "GET", "u": view.path, "s": 200,
+                         "h": SITE_HOST, "sc": "https",
+                         "hd": {"user-agent": self.person.ua, "sec-fetch-site": "cross-site",
+                                "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}}],
+        })
+        self.assertEqual((answer.status, json.loads(answer.body)["matched"]), (200, 1))
+        _, reasons = self.session_verdict()
+        self.assertNotIn("env.ext.cross-site-landing", reasons)
+        con = store.db()
+        self.addCleanup(con.close)
+        self.assertEqual(log_report.last(con)["missing"], [])
+        found = evidence.session_evidence(con, self.SESSION)[0]
+        self.assertEqual(found["user_agents"]["server"], [self.person.ua])
+        self.assertIn("env.ext.cross-site-landing", found["env"].unknown)
 
 
 class BothListeners(unittest.TestCase):

@@ -161,6 +161,18 @@ def named(name):
     return {"nginx": from_nginx, "apache": from_apache}[spec["server"]](spec["template"], name)
 
 
+def logged_headers(format_name, missing=None):
+    """The send_headers a log format records, or None when a custom/unknown format gave no missing-fields list."""
+    send = SPEC["send_headers"]["names"]
+    if format_name in SPEC["formats"]:
+        log_format = named(format_name)
+        return list(send) if log_format.all_headers else [name for name in send if name in log_format.logged]
+    if isinstance(missing, list):
+        lacking = {name.lower() for name in missing if isinstance(name, str)}
+        return [name for name in send if name in SPEC["recommended"]["fields"] and name not in lacking]
+    return None
+
+
 def detect(lines):
     sample = [line for line in lines if line.strip()][:SPEC["detect"]["sample_lines"]]
     best, best_count = None, 0
@@ -177,7 +189,7 @@ def from_nginx(given, name=None):
         braced, bare = found.groups()  # ${name} or $name
         variable = braced or bare
         role = spec["roles"].get(variable)
-        header = variable[len(spec["header_prefix"]):].replace("_", "-") \
+        header = variable[len(spec["header_prefix"]):].replace("_", "-").lower() \
             if role is None and variable.startswith(spec["header_prefix"]) else None
         parts.append((found.start(), found.end(), role, header))
     return _compile(template, parts, name or SPEC["custom"]["nginx"], "nginx")

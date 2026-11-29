@@ -24,8 +24,9 @@ def update(con, envelope, counts, now_ms):
     report = store.setting(con, SETTING)
     if not report or report.get("run") != envelope["run"]:
         report = {"run": envelope["run"], "first_ms": now_ms, **dict.fromkeys(COUNTS, 0)}
-    report.update(format=envelope["format"], missing=envelope["fields"]["missing"],
-                  empty=envelope["fields"]["empty"], last_ms=now_ms)
+    fields = envelope.get("fields") or {}
+    report.update(format=envelope["format"], missing=fields.get("missing") or [],
+                  empty=fields.get("empty") or [], last_ms=now_ms)
     for name in COUNTS:
         report[name] = report.get(name, 0) + counts.get(name, 0)
     store.set_setting(con, SETTING, report, now_ms)
