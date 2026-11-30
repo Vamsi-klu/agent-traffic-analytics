@@ -30,7 +30,7 @@ from agentcake import addresses, ip_salt, netfacts
 from agentcake.datafiles import load, sizes
 from agentcake.detect import httpsig, lists, webbotauth
 from agentcake.evidence import VERIFICATION_FIELDS, WEB_BOT_AUTH
-from agentcake.log_formats import LogRecord
+from agentcake.log_formats import LogRecord, logged_headers
 from agentcake.units import MS_PER_S
 
 SPEC = load("data/logs.json")
@@ -47,9 +47,12 @@ def record(con, envelope, now_ms, c, directory=None):
     """Match and keep the envelope's records (see the module docstring); returns the counts."""
     counts = Counter(dict.fromkeys(COUNTS, 0))
     salt, verifier = ip_salt.current(con, now_ms), _Verifier(directory)
+    fields = envelope.get("fields")
+    missing = fields.get("missing") if isinstance(fields, dict) else None
+    logged = logged_headers(envelope["format"], missing)
     lines = []
     for index, raw in enumerate(envelope["records"]):
-        line = _line(index, raw, envelope["format"], salt, verifier)
+        line = _line(index, raw, envelope["format"], logged, salt, verifier)
         if line is None:
             counts["bad"] += 1
         else:
@@ -82,7 +85,7 @@ def record(con, envelope, now_ms, c, directory=None):
 
 
 # ---------------------------------------------------------------- one record
-def _line(index, raw, format_name, salt, verifier):
+def _line(index, raw, format_name, logged, salt, verifier):
     """The Line of a record /edge received, or None when it is not one. Its address leaves nothing behind but the
     look-up's result and the two salted hashes."""
     record = _well_formed(raw)
@@ -96,6 +99,8 @@ def _line(index, raw, format_name, salt, verifier):
     facts.pop("origin", None)
     path = (record.path or "")[:sizes()["max_chars"]["token_path"]]
     facts.update(source=SOURCE, format=format_name, method=record.method, path=path, status=record.status, **hashes)
+    if logged is not None:
+        facts["logged"] = logged
     signature = verifier.check(record)
     if signature is not None:
         facts[WEB_BOT_AUTH] = signature

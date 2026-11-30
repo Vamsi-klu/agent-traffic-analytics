@@ -213,6 +213,13 @@ class EvaluateTest(unittest.TestCase):
         self.assertIn("env.ext.cross-site-landing", [hit.rule for hit in first.hits])
         self.assertNotIn("env.ext.cross-site-landing", [hit.rule for hit in later.hits])
 
+    def test_cross_site_landing_is_unknown_when_sec_fetch_user_was_not_logged(self):
+        rule = "env.ext.cross-site-landing"
+        for value, hit, unknown in ((DELETE, False, True), (None, True, False), ("?1", False, False)):
+            page = merge(self.page, {"nav": {"headers": {"sec-fetch-site": "cross-site", "sec-fetch-user": value}}})
+            result = evaluate({"pages": [page]}, self.table)
+            self.assertEqual((rule in [h.rule for h in result.hits], rule in result.unknown), (hit, unknown), value)
+
     def test_a_rule_is_unknown_only_when_no_page_recorded_its_inputs(self):
         bare = {"path": "/"}
         self.assertIn("env.ext.closed-shadow-host", evaluate({"pages": [bare, bare]}, self.table).unknown)

@@ -19,6 +19,7 @@ TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from agentcake import log_formats  # noqa: E402
 from agentcake.datafiles import load  # noqa: E402
+from agentcake.detect import env_rules  # noqa: E402
 from log_samples import (FORMAT_OF_SAMPLE, FORMATS, LINE_WRITERS, ROOT, nginx_escape, parsed_view,  # noqa: E402
                          requests)
 
@@ -188,6 +189,35 @@ class RecommendedFormats(unittest.TestCase):
         self.assertEqual(log_formats.named("combined").missing(), [f for f in recommended if f != "user-agent"])
         for name in ("nginx-agentcake", "apache-agentcake", "caddy-json"):
             self.assertEqual(log_formats.named(name).missing(), [], name)
+
+    def test_logged_headers_for_named_formats_and_env_rule_coverage(self):
+        send = SPEC["send_headers"]["names"]
+        self.assertEqual(log_formats.logged_headers("caddy-json"), send)
+        self.assertEqual(log_formats.logged_headers("combined"), ["user-agent"])
+        self.assertEqual(log_formats.logged_headers("combined", []), ["user-agent"])
+        network = set(env_rules.load_rules().signals["network_headers"])
+        for name in ("nginx-agentcake", "apache-agentcake", "caddy-json"):
+            logged = log_formats.logged_headers(name)
+            self.assertTrue(network <= set(logged), name)
+            if name != "caddy-json":
+                self.assertEqual(logged, [h for h in send if h in log_formats.named(name).logged])
+
+    def test_logged_headers_for_custom_and_unknown_formats(self):
+        send, recommended = SPEC["send_headers"]["names"], SPEC["recommended"]["fields"]
+        full_custom = [h for h in send if h in recommended]
+        self.assertEqual(log_formats.logged_headers("nginx-custom", []), full_custom)
+        self.assertEqual(log_formats.logged_headers("nginx-custom", ["host", "sec-fetch-user", "Sec-CH-UA"]),
+                         [h for h in full_custom if h not in ("sec-fetch-user", "sec-ch-ua")])
+        self.assertIsNone(log_formats.logged_headers("apache-custom"))
+        self.assertIsNone(log_formats.logged_headers("apache-custom", None))
+        self.assertIsNone(log_formats.logged_headers(None))
+
+    def test_nginx_header_variables_are_lowercased(self):
+        nginx = log_formats.from_nginx('$remote_addr [$msec] "$request" $status "$http_User_Agent" '
+                                       '"$http_Sec_Fetch_User"')
+        self.assertEqual(nginx.logged, frozenset({"user-agent", "sec-fetch-user"}))
+        record = nginx.parse('192.0.2.1 [1794500000.123] "GET / HTTP/1.1" 200 "Mozilla/5.0" "?1"')
+        self.assertEqual(record.headers, {"user-agent": "Mozilla/5.0", "sec-fetch-user": "?1"})
 
 
 if __name__ == "__main__":

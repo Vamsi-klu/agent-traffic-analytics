@@ -156,7 +156,8 @@ def upload_once(con, view, seq, recv_ms, person, c):
              ("Sec-Fetch-Mode", "cors"), ("Sec-Fetch-Dest", "empty"), (LB["ip"], person.ip)]
     facts = netfacts.request_facts(dict(pairs), "site", True, netfacts.look_up(person.ip))
     batch = upload.read_batch({"v": 1, "k": SITE_KEY, "s": view.session, "pv": view.pv, "seq": seq, "t": recv_ms,
-                               "u": f"https://{SITE_HOST}{view.path}", "ua": person.ua},
+                               "u": f"https://{SITE_HOST}{view.path}", "ua": person.ua,
+                               **({"x": [{"t": recv_ms, "ty": "page"}]} if seq == 0 else {})},
                               sizes()["max_chars"], c["max_events_per_post"])
     visit = collect_store.Visit(origin="site", sec_fetch="{}", net=None, address=person.ip, public=True, facts=facts)
     collect_store.record(con, batch, visit, recv_ms, c)
@@ -180,7 +181,8 @@ def envelopes(sample, lines, run="testrun"):
         if record is not None and logs.is_page_request(record):
             records.append(logs.to_json(record))
     batch = logs.BATCH_RECORDS
-    return [{"v": logs.ENVELOPE_VERSION, "run": run, "format": log_format.name, "fields": {"missing": [], "empty": []},
+    return [{"v": logs.ENVELOPE_VERSION, "run": run, "format": log_format.name,
+             "fields": {"missing": log_format.missing(), "empty": []},
              "records": records[i:i + batch]} for i in range(0, max(len(records), 1), batch)]
 
 

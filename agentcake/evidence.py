@@ -8,7 +8,7 @@ half:
                prerendered and then shown (the page record cake.js sends, the visibility of its records), and the
                Sec-Purpose of the request that opened it (the page's server half: srv.body through batches.token_id)
   env          env_rules.evaluate() of env_signals.from_cake(the visit's batches, its requests' facts, each page
-               view's server half read back as request headers)
+               view's server half or matched log-imported page request read back as request headers)
   marks        markers.turn_spans() of those signals: when an agent product's indicator said its agent was working
   user_agents, platform   verdict_identity.claims_from_signals() of those signals; the page's User-Agent also from
                the batches' ua field (sessions.ua: the only one a cake 0.3.4 visit sends)
@@ -65,7 +65,7 @@ def session_evidence(con, session_id, c=None, now_s=None):
     c = c or load_cfg()
     batches = visit_batches.batches(con, session_id)
     halves = _server_halves(con, session_id)
-    pages, page_requests = _pages(batches, halves)
+    pages, page_requests = _pages(batches, halves, visit_batches.log_page_requests(con, session_id))
     signals = env_signals.from_cake(batches, visit_batches.collect_requests(con, session_id), page_requests)
     claims = verdict_identity.claims_from_signals(signals)
     batch_ua = (con.execute("SELECT ua FROM sessions WHERE id=?", (session_id,)).fetchone() or (None,))[0]
@@ -135,8 +135,8 @@ def _token_headers(payload):
     return out
 
 
-def _pages(batches, halves):
-    """(the pages' facts in env_signals' page order, {page view: {"headers"}} for env_signals.from_cake)."""
+def _pages(batches, halves, log_pages=None):
+    """(the pages' facts in env_signals' page order, {page view: page request} for env_signals.from_cake)."""
     by_view = {batch["pv"]: batch for batch in batches}
     pages = []
     for pv in env_signals.cake_page_order(batches):
@@ -146,7 +146,9 @@ def _pages(batches, halves):
         shown = not prerendered or any(item.get("vs") == SHOWN for item in batch.get("r") or [])
         purpose = (halves.get(pv) or {}).get(TOKEN_PURPOSE)
         pages.append({"t": batch.get("t"), "sp": purpose, "prerendered": prerendered, "shown": shown})
-    return pages, {pv: {"headers": _token_headers(payload)} for pv, payload in halves.items()}
+    requests = dict(log_pages or ())
+    requests.update({pv: {"headers": _token_headers(payload)} for pv, payload in halves.items()})
+    return pages, requests
 
 
 def _signatures(facts, halves, now_s):

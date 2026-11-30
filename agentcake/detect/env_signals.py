@@ -130,14 +130,15 @@ def _botscent(items):
     return {"reasons": reasons, "type": last.get("type"), "agent_name": last.get("agent"), "version": last.get("ver")}
 
 
-def _headers(headers, names):
+def _headers(headers, names, logged=None):
     """Request headers ([name, value] pairs or a dict) as {lower-case name: value} for the names the rules read (never
-    cookies or credentials); a header the request did not send is null, a known absence."""
-    out = dict.fromkeys(names)
+    cookies or credentials); a logged header the request did not send is null, an unlogged one stays absent."""
+    known = names if logged is None else {str(name).lower() for name in logged}
+    out = dict.fromkeys(name for name in names if name in known)
     pairs = headers.items() if isinstance(headers, dict) else headers or []
     for name, value in pairs:
         key = str(name).lower()
-        if key in out and out[key] is None:
+        if value is not None and key in names and out.get(key) is None:
             out[key] = value
     return out
 
@@ -221,7 +222,7 @@ def _assemble(parts_per_page, collect_requests, settings):
         if parts.botscent:
             page["botscent"] = _botscent(parts.botscent)
         if parts.nav is not None:
-            page["nav"] = {"headers": _headers(parts.nav.get("headers"), settings["network_headers"])}
+            page["nav"] = {"headers": _headers(parts.nav.get("headers"), settings["network_headers"], parts.nav.get("logged"))}
         if parts.marks is not None:
             page["markers"] = parts.marks
         pages.append(page)

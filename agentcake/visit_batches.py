@@ -13,10 +13,13 @@ collect_requests(con, session_id) -> the network facts of the visit's upload req
 oldest first, in from_cake's collect_requests shape: {"headers": [[name, value], ...]}, with "ip_class" when the
 address was looked up (no key: unknown). The server half of each page is in the srv table (batches.token_id), and in
 the requests rows of source "log" a web server's log added: page requests, which are left out here.
+
+log_page_requests(con, session_id) -> {pv: {"headers", "logged"}} for the matched log-imported page requests of one
+visit, first log row per page view winning; legacy rows without "logged" infer it from named formats or fall back to [].
 """
 import json
 
-from agentcake import streams
+from agentcake import log_formats, streams
 from agentcake.upload import FORMAT_VERSION, RECORD_FIELDS
 
 FIELD_OF_STREAM = {stream: key for key, stream, _ in RECORD_FIELDS}
@@ -31,6 +34,23 @@ def collect_requests(con, session_id):
         if facts.get("source") == LOG_SOURCE:  # a page request from the web server's log, not an upload
             continue
         out.append({"headers": facts["headers"], **({"ip_class": facts["ip_class"]} if "ip_class" in facts else {})})
+    return out
+
+
+def log_page_requests(con, session_id):
+    """Matched log-imported page requests of one visit, as {pv: {"headers", "logged"}} for env_signals.from_cake."""
+    out = {}
+    for pv, text in con.execute("SELECT pv, facts FROM requests WHERE session_id=? ORDER BY recv_ms, rowid",
+                                (session_id,)):
+        if pv is None or pv in out:
+            continue
+        facts = json.loads(text)
+        if facts.get("source") != LOG_SOURCE:
+            continue
+        logged = facts.get("logged")
+        if not isinstance(logged, list):
+            logged = log_formats.logged_headers(facts.get("format")) or []
+        out[pv] = {"headers": facts.get("headers") or [], "logged": logged}
     return out
 
 

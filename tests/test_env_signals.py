@@ -341,6 +341,22 @@ class CakeFormatTest(unittest.TestCase):
         lab = env_report("load", "/", auto={"hookHits": []})  # the lab's own script always watched, unasked
         self.assertNotIn("script_settings", env_signals.from_lab([lab]))
 
+    def test_page_request_logged_headers_mark_only_logged_absences_null(self):
+        subset = {"pv-a": {"headers": [["User-Agent", UA], ["Sec-Fetch-Site", "cross-site"],
+                                       ["Sec-Fetch-Mode", "navigate"]],
+                           "logged": ["user-agent", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-user"]}}
+        self.assertEqual(env_signals.from_cake(automated_visit(), page_requests=subset)["pages"][0]["nav"]["headers"],
+                         {"user-agent": UA, "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate",
+                          "sec-fetch-user": None})
+        none_logged = {"pv-a": {"headers": [["User-Agent", UA], ["Sec-CH-UA", '"HeadlessChrome";v="149"'],
+                                            ["Cookie", "a=1"], ["Sec-Fetch-User", None]], "logged": []}}
+        self.assertEqual(env_signals.from_cake(automated_visit(), page_requests=none_logged)["pages"][0]["nav"]["headers"],
+                         {"user-agent": UA, "sec-ch-ua": '"HeadlessChrome";v="149"'})
+        full = env_signals.from_cake(automated_visit(), page_requests={"pv-a": {"headers": {"Sec-Fetch-Site": "none"}}})
+        headers = full["pages"][0]["nav"]["headers"]
+        self.assertEqual(set(headers), set(load_rules().signals["network_headers"]))
+        self.assertIsNone(headers["sec-fetch-user"])
+
 
 if __name__ == "__main__":
     unittest.main()

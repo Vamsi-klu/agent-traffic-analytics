@@ -967,7 +967,7 @@
       "match": {"all": [
         {"path": "nav.headers.sec-fetch-site", "eq": "cross-site"},
         {"path": "nav.headers.sec-fetch-mode", "eq": "navigate"},
-        {"not": {"path": "nav.headers.sec-fetch-user", "exists": true}}
+        {"path": "nav.headers.sec-fetch-user", "eq": null}
       ]},
       "report": ["nav.headers.sec-fetch-site", "nav.headers.sec-fetch-mode", "nav.headers.sec-fetch-user"],
       "grade": "measured", "date": "2026-11-11",

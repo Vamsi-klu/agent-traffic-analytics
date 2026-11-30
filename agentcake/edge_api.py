@@ -74,6 +74,8 @@ def read_envelope(body):
 
 
 def _field_names(value):
-    """The recommended fields named in a report, in data/logs.json's order; anything else is left out."""
-    named = {name for name in value if isinstance(name, str)} if isinstance(value, list) else set()
+    """The recommended fields named in a report, in data/logs.json's order; None when no list was sent."""
+    if not isinstance(value, list):
+        return None
+    named = {name.lower() for name in value if isinstance(name, str)}
     return [name for name in SPEC["recommended"]["fields"] if name in named]
