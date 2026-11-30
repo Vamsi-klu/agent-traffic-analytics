@@ -3,7 +3,7 @@
 // active in at each moment (the API's follow stretches: PostHog's segmenter); with a tab picked, that tab's own replay
 // throughout (its parts in turn, when it went quiet for 30 minutes and went on). Plain functions over the API's answer
 // (src/data/types.ts); use-replay.ts moves the player from one tab's replay to another's.
-import type { ReplayInfo, Segment, SessionDetail } from "@/data/types"
+import type { ReplayInfo, Segment, SessionDetail, SessionPage } from "@/data/types"
 
 /** What the replay shows: the tab the visitor is active in, or the tab with this number. */
 export type ReplayView = "follow" | number
@@ -17,6 +17,8 @@ export type ReplaySource = {
   replay: Pick<ReplayInfo, "start_ms" | "start_url" | "epoch_ms" | "chunks" | "missing">
   /** Who acted when in it, and what the pages call its agent (agent_label): the cursor's name for it. */
   segments: Segment[]
+  /** Pages opened in this tab (or this part of it), on the session's clock, for SPA address-bar updates. */
+  pages: SessionPage[]
   agent: string | null
   /** When its recording starts and ends, on the session's clock. */
   start_ms: number
@@ -27,13 +29,25 @@ export type ReplaySource = {
 export const playable = (replay: Pick<ReplayInfo, "chunks" | "missing">) =>
   replay.chunks.length > 0 && replay.missing !== "freed" && replay.missing !== "none"
 
+/** Pages belonging to one tab (and, when a tab resumed in disjoint parts after idle, only this part's window). */
+function pagesFor(d: SessionDetail, tab: number, index: number): SessionPage[] {
+  const own = d.pages.filter((p) => p.tab === tab)
+  const tabs = d.tabs ?? []
+  const same = tabs.flatMap((t, i) => (t.tab === tab ? [{ i, start_ms: t.start_ms, end_ms: t.end_ms }] : []))
+  if (same.length < 2) return own
+  const pos = same.findIndex((entry) => entry.i === index)
+  const after = pos > 0 && same[pos].start_ms > same[pos - 1].end_ms ? same[pos - 1].end_ms : -Infinity
+  const until = pos < same.length - 1 && same[pos + 1].start_ms > same[pos].end_ms ? same[pos].end_ms : Infinity
+  return own.filter((p) => p.at_ms > after && p.at_ms <= until)
+}
+
 /** The replays a session's page can play: its own, or each tab's (with the session's clock). */
 export function sourcesOf(d: SessionDetail): ReplaySource[] {
   if (!d.tabs) {
-    return [{ id: null, tab: null, replay: d.replay, segments: d.timeline.segments, agent: d.session.agent_label, start_ms: 0, end_ms: d.timeline.duration_ms }]
+    return [{ id: null, tab: null, replay: d.replay, segments: d.timeline.segments, pages: d.pages, agent: d.session.agent_label, start_ms: 0, end_ms: d.timeline.duration_ms }]
   }
-  return d.tabs.map((t) => ({
-    id: t.id, tab: t.tab, replay: { ...t.replay, epoch_ms: d.replay.epoch_ms }, segments: t.segments, agent: t.agent_label, start_ms: t.start_ms, end_ms: t.end_ms,
+  return d.tabs.map((t, index) => ({
+    id: t.id, tab: t.tab, replay: { ...t.replay, epoch_ms: d.replay.epoch_ms }, segments: t.segments, pages: pagesFor(d, t.tab, index), agent: t.agent_label, start_ms: t.start_ms, end_ms: t.end_ms,
   }))
 }
 

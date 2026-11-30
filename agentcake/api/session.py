@@ -140,7 +140,7 @@ def seen(con, session_id, own, epoch, length, end):
     who = own["agent"] or visits.who_of(verdict, detail_json)  # a name, else what the evidence shows (its parts)
     story = Story(epoch, runs if verdict != BOT else [], who, layers, judged, found)
     why = _behavior_why(layers_json)
-    page_views = visits.page_count({view: history for view, history in views.items() if view is not None})
+    page_views = len(visit.pages)
     return Seen(
         title=title(verdict, turns, verdict_class, who, runs, evidence, judged, why=why,
                     agent_acted=agent_acted),

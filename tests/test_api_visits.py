@@ -22,7 +22,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import visit_rows  # noqa: E402
-from agentcake import config, store, streams  # noqa: E402
+from api_client import Client  # noqa: E402
+from agentcake import config, judging, store, streams  # noqa: E402
 from agentcake.api import tabs, visits  # noqa: E402
 
 T0 = 1_794_500_000_000
@@ -213,6 +214,40 @@ class PagesAndOrder(Visits):
         self.put("old", verdict="human")
         rows = self.listed()
         self.assertEqual((rows["three-pages"]["pages"], rows["old"]["pages"]), (3, 1))
+
+    def test_pages_include_spa_path_signals_and_match_session_detail(self):
+        ver = judging.model_version()
+        self.put("spa-one", verdict_class="human", first_action_ms=T0, last_action_ms=T0 + 3_500,
+                 judged_ms=T0 + 4_000, model_version=ver)
+        streams.append(self.con, "spa-one", "env",
+                       [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                        (T0 + 1_000, {"t": T0 + 1_000, "ty": "path", "p": "/pricing"}, "pv1"),
+                        (T0 + 2_000, {"t": T0 + 2_000, "ty": "path", "p": "/checkout"}, "pv1"),
+                        (T0 + 3_000, {"t": T0 + 3_000, "ty": "path", "p": "/pricing"}, "pv1")], T0 + 3_500)
+        self.con.execute("INSERT INTO batches(session_id, pv, seq, recv_ms, t, url, n_rrweb, n_raw, n_env) "
+                         "VALUES('spa-one', 'pv1', 0, ?, ?, 'https://shop.example/pricing', 0, 0, 4)",
+                         (T0 + 3_500, T0 + 3_500))
+        for sid, start, paths, url in (
+            ("tab-a", T0, [("/", 0), ("/pricing", 1_000), ("/checkout", 2_000)], "https://shop.example/checkout"),
+            ("tab-b", T0 + 3_000, [("/docs", 0), ("/docs/api", 1_000), ("/docs", 2_000)], "https://shop.example/docs"),
+        ):
+            end = start + 2_500
+            self.put(sid, start=start, verdict_class="human", first_action_ms=start, last_action_ms=end,
+                     judged_ms=end + 1, model_version=ver)
+            events = [(start + off, {"t": start + off, "ty": "page" if i == 0 else "path", "p": p}, "pv1")
+                      for i, (p, off) in enumerate(paths)]
+            streams.append(self.con, sid, "env", events, end)
+            self.con.execute("INSERT INTO batches(session_id, pv, seq, recv_ms, t, url, n_rrweb, n_raw, n_env) "
+                             "VALUES(?, 'pv1', 0, ?, ?, ?, 0, 0, 3)", (sid, end, end, url))
+        visit_rows.joined(self.con, "spa-visit", [("tab-a", "w1"), ("tab-b", "w2")])
+        self.con.commit()
+        rows = self.listed()
+        client = Client()
+        for sid, expected in (("spa-one", 4), ("spa-visit", 6)):
+            detail = client.get(f"/api/session/{sid}")
+            self.assertEqual(detail.status, 200, detail.body)
+            self.assertEqual(rows[sid]["pages"], expected)
+            self.assertEqual(rows[sid]["pages"], len(detail.body["pages"]))
 
     def test_newest_first_and_the_next_page_starts_after_the_last_row(self):
         for n in range(5):

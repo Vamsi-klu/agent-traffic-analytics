@@ -1,7 +1,7 @@
 // Where a replay is, on the session's own clock: which chunks the player needs for a moment, where "Jump to
 // hand-off" goes, who the cursor belongs to and the page's address at a moment. Plain functions over the API's numbers
 // (src/data/types.ts); the player itself (./replay-engine.ts, for React ./use-replay.ts) is a thin layer over rrweb-player.
-import type { Actor, Handoff, ReplayEvent, ReplayInfo, Segment } from "@/data/types"
+import type { Actor, Handoff, ReplayEvent, ReplayInfo, Segment, SessionPage } from "@/data/types"
 
 type Chunks = ReplayInfo["chunks"]
 
@@ -50,11 +50,36 @@ export function firstPageIn(events: ReplayEvent[], epochMs: number): number {
   return page ? page.timestamp - epochMs : Infinity
 }
 
-/** The address of the page open at a moment: the last page opened at or before it, else `fallback`. */
-export function addressAt(pages: PageAt[], ms: number, fallback: string): string {
-  let href = fallback
-  for (const page of pages) if (page.ms <= ms) href = page.href
-  return href
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i
+const HAS_ANY_SCHEME = /^[a-z][a-z0-9+.-]*:/i
+
+/** Resolves a page path (or full URL) against a base URL's origin, keeping full URLs intact and falling back safely
+ *  when the base URL is missing, invalid or opaque (such as about:blank). */
+export function resolvePageUrl(path: string, baseUrl: string): string {
+  if (HAS_SCHEME.test(path)) return path
+  try {
+    const base = new URL(baseUrl)
+    if (base.origin !== "null") {
+      if (path.startsWith("/")) return base.origin + path
+      const resolved = new URL(path, base)
+      return resolved.origin === base.origin || HAS_ANY_SCHEME.test(path.trimStart()) ? resolved.href : path
+    }
+  } catch {
+    // baseUrl is missing, relative or malformed; fall back to path itself
+  }
+  return path
+}
+
+/** The address of the page open at a moment: the latest rrweb Meta event or session page at or before it (Meta wins on
+ *  equal or later times; a session page resolves against the latest Meta's origin or `fallback`), else `fallback`. */
+export function addressAt(metas: readonly PageAt[], ms: number, fallback: string,
+  sessionPages: readonly Pick<SessionPage, "at_ms" | "path">[] = []): string {
+  let meta: PageAt | undefined
+  for (const m of metas) if (m.ms <= ms && (meta === undefined || m.ms >= meta.ms)) meta = m
+  let page: Pick<SessionPage, "at_ms" | "path"> | undefined
+  for (const p of sessionPages) if (p.at_ms <= ms && (page === undefined || p.at_ms >= page.at_ms)) page = p
+  if (page && (meta === undefined || page.at_ms > meta.ms)) return resolvePageUrl(page.path, meta?.href ?? fallback)
+  return meta?.href ?? fallback
 }
 
 /** A moment kept inside the session: 0 … duration. */

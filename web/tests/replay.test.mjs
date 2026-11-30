@@ -10,6 +10,7 @@ const MIXED = "7f3a-c1" // a human, Claude in Chrome from 0:38, the human again:
 const AGENT = "6e0f-13" // 48 s of an agent, five chunks, starts at the beginning
 const AUTOMATED = "19fc-90" // 13 s of an automated browser
 const FREED = "2b9e-c4" // a human; the replay was deleted to make room, the timeline stays
+const TABS = "4c2d-71" // two tabs, overlapping in the middle
 const HALF_SECOND_MS = 500
 const WAIT_MS = 15000
 let app
@@ -21,16 +22,24 @@ const chunkAt = (chunks, ms) => chunks.reduce((found, chunk, n) => (chunk.start_
 const chunksAsked = (requests, id) => requests.map((u) => new URL(u)).filter((u) => u.pathname === `/api/session/${id}/replay`)
   .map((u) => Number(u.searchParams.get("chunk"))).sort((a, b) => a - b)
 const position = (page) => page.getAttribute("[role=slider]", "aria-valuenow").then(Number)
+const address = (page) => page.locator("[data-address]").innerText()
+
+/** Picks an item of a Select by the Select's name and the item's text. */
+async function pick(page, name, item) {
+  await page.getByRole("combobox", { name }).click()
+  await page.getByRole("option", { name: item, exact: true }).click()
+}
 
 /** The session page in a fresh tab, once its stage is past loading; `detail` replaces the sample's answer and
- *  `chunk(n, body)` changes each replay chunk's. */
+ *  `chunk(n, body, tabId)` changes each replay chunk's. */
 async function open(id, { detail, width, chunk } = {}) {
   const tab = await openTab(app, { width })
   if (detail) await tab.page.route(`**/api/session/${id}`, (route) => route.fulfill({ json: detail }))
   if (chunk) {
-    await tab.page.route(`**/api/session/${id}/replay?chunk=*`, async (route) => {
-      const response = await route.fetch(), n = Number(new URL(route.request().url()).searchParams.get("chunk"))
-      await route.fulfill({ response, json: chunk(n, await response.json()) })
+    await tab.page.route(`**/api/session/${id}/replay*`, async (route) => {
+      const url = new URL(route.request().url())
+      const n = Number(url.searchParams.get("chunk")), tabId = url.searchParams.get("tab")
+      await route.fulfill({ json: chunk(n, sample(`replay/${tabId ?? id}/${n}`), tabId) })
     })
   }
   await tab.page.goto(app.url(`#/sessions/${id}`))
@@ -257,5 +266,99 @@ test("playing a replay asks nothing of any address but the page's own", async ()
     await tab.page.waitForFunction(() => Number(document.querySelector("[role=slider]").getAttribute("aria-valuenow")) > 53000, undefined, { timeout: WAIT_MS })
     const elsewhere = tab.requests.filter((u) => !u.startsWith(app.origin) && !u.startsWith("about:") && !u.startsWith("data:"))
     assert.deepEqual(elsewhere, [])
+  } finally { await tab.close() }
+})
+
+const RRWEB_META = 4 // rrweb EventType.Meta: page address on full loads
+/** Keeps only chunk 0's landing Meta (pointing at `href`) and strips all later Meta events, modelling an SPA. */
+const onlyLandingMeta = (n, body, href) => ({
+  ...body,
+  events: n === 0
+    ? body.events.map((e) => (e.type === RRWEB_META ? { ...e, data: { ...e.data, href } } : e))
+    : body.events.filter((e) => e.type !== RRWEB_META),
+})
+
+test("SPA navigations update the address bar on Pages visited jumps, backward seeks and playback without extra rrweb Meta events", async () => {
+  const d = sessionSample(AGENT), { origin, host } = new URL(d.replay.start_url)
+  const pages = [
+    { path: "/", at_ms: 134, duration_ms: 4866, actions: 1, who: "agent" },
+    { path: "/pricing", at_ms: 5000, duration_ms: 10000, actions: 2, who: "agent" },
+    { path: "/checkout?plan=pro", at_ms: 15000, duration_ms: 15000, actions: 2, who: "agent" },
+    { path: "/", at_ms: 30000, duration_ms: 18000, actions: 2, who: "agent" },
+  ]
+  const detail = { ...d, pages, replay: { ...d.replay, start_url: `${origin}/` } }
+  const tab = await open(AGENT, { detail, chunk: (n, body) => onlyLandingMeta(n, body, `${origin}/`) })
+  const jumpAndPause = async (rowIndex) => {
+    await tab.page.locator("[data-pages] [data-page-row]").nth(rowIndex).click()
+    await tab.page.getByRole("button", { name: "Pause" }).click()
+  }
+  try {
+    assert.equal(await address(tab.page), `${host}/`)
+    await jumpAndPause(1)
+    assert.equal(await address(tab.page), `${host}/pricing`)
+    await jumpAndPause(2)
+    assert.equal(await address(tab.page), `${host}/checkout?plan=pro`)
+    await jumpAndPause(3)
+    assert.equal(await address(tab.page), `${host}/`)
+    // backward seek lands back on /checkout?plan=pro
+    await clickTimelineAt(tab.page, 18000, d.timeline.duration_ms)
+    assert.equal(await address(tab.page), `${host}/checkout?plan=pro`)
+    // live playback crossing an SPA route boundary (4.5s -> 5s+) updates the address bar
+    await clickTimelineAt(tab.page, 4500, d.timeline.duration_ms)
+    assert.equal(await address(tab.page), `${host}/`)
+    await tab.page.getByRole("button", { name: "Play" }).click()
+    await tab.page.waitForFunction(
+      (want) => Number(document.querySelector("[role=slider]").getAttribute("aria-valuenow")) >= 5000 &&
+        document.querySelector("[data-address]")?.textContent === want,
+      `${host}/pricing`,
+      { timeout: WAIT_MS },
+    )
+    await tab.page.getByRole("button", { name: "Pause" }).click()
+  } finally { await tab.close() }
+})
+
+test("multi-tab SPA routes stay isolated per tab in the address bar across Follow and the tab picker", async () => {
+  const d = sessionSample(TABS), { origin, host } = new URL(d.replay.start_url)
+  const pages = [
+    { path: "/tab1-home", at_ms: 140, duration_ms: 9860, actions: 2, who: "human", tab: 1 },
+    { path: "/tab1-pricing", at_ms: 10000, duration_ms: 86400, actions: 5, who: "agent", tab: 1 },
+    { path: "/tab2-home", at_ms: 20134, duration_ms: 9866, actions: 1, who: "agent", tab: 2 },
+    { path: "/tab2-checkout", at_ms: 30000, duration_ms: 38000, actions: 3, who: "agent", tab: 2 },
+  ]
+  const tabs = [
+    { ...d.tabs[0], replay: { ...d.tabs[0].replay, start_ms: 5000, start_url: `${origin}/tab1-home` } },
+    { ...d.tabs[1], replay: { ...d.tabs[1].replay, start_url: `${origin}/tab2-home` } },
+  ]
+  const detail = { ...d, pages, tabs, replay: { ...d.replay, start_ms: 5000, start_url: `${origin}/tab1-home` } }
+  const tab = await open(TABS, {
+    detail,
+    chunk: (n, body, tabId) => onlyLandingMeta(n, body, tabId === d.tabs[1].id ? `${origin}/tab2-home` : `${origin}/tab1-home`),
+  })
+  const waitTab = async (name) => {
+    await tab.page.waitForFunction((want) => document.querySelector("[data-stage-tab]")?.textContent === want, name, { timeout: WAIT_MS })
+    await tab.page.waitForSelector('[data-replay="ready"]', { timeout: WAIT_MS })
+  }
+  try {
+    assert.equal(await tab.page.locator("[data-stage-tab]").innerText(), "Tab 1")
+    assert.equal(await address(tab.page), `${host}/tab1-home`)
+    await clickTimelineAt(tab.page, 15000, d.timeline.duration_ms)
+    assert.equal(await address(tab.page), `${host}/tab1-pricing`)
+    // following the visitor into Tab 2's stretch shows Tab 2's SPA route
+    await clickTimelineAt(tab.page, 40000, d.timeline.duration_ms)
+    await waitTab("Tab 2")
+    assert.equal(await address(tab.page), `${host}/tab2-checkout`)
+    // switching to Tab 1 at the same overlapping moment (40s) keeps Tab 1's route and never leaks Tab 2's
+    await pick(tab.page, "Tab shown in the replay", "Tab 1")
+    await waitTab("Tab 1")
+    assert.equal(await address(tab.page), `${host}/tab1-pricing`)
+    // switching to Tab 2 via the tab picker updates back to Tab 2's SPA route
+    await pick(tab.page, "Tab shown in the replay", "Tab 2")
+    await waitTab("Tab 2")
+    assert.equal(await address(tab.page), `${host}/tab2-checkout`)
+    // returning to Follow after Tab 2 ends shows Tab 1's route, never Tab 2's
+    await pick(tab.page, "Tab shown in the replay", "Follow the visitor")
+    await clickTimelineAt(tab.page, 75000, d.timeline.duration_ms)
+    await waitTab("Tab 1")
+    assert.equal(await address(tab.page), `${host}/tab1-pricing`)
   } finally { await tab.close() }
 })

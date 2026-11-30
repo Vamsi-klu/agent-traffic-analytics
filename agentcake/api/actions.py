@@ -19,7 +19,7 @@ max_actions, the earliest; the pages section counts them all.
                                                                   is the address of the page it was taken on
     who_at(runs, whole) -> who(t)                                 who acted at a moment
     share(found) -> {human, agent, unsure}                        each actor's share of the actions, whole percents
-    taken(con, session_id, verdict, turns, runs) -> [Action]      every action of one tab session, as its page
+    taken(con, session_id, verdict, turns, runs, views=None) -> [Action]  every action of one tab session, as its page
                                                                   finds them (a session's share counts all its
                                                                   tabs' together: rows.py)
 """
@@ -53,21 +53,23 @@ def share(found):
     return dict(zip(visits.WHO, visits.whole_percents([taken.count(who) for who in visits.WHO])))
 
 
-def taken(con, session_id, verdict, turns, runs):
+def taken(con, session_id, verdict, turns, runs, views=None):
     """recorded() of one tab session, found as its page finds them (the session list's share is the page's): verdict
     and turns, its own verdict and agent_turns; runs, its stored segments (t_start, t_end, actor)."""
     whole = None if turns == HUMAN_AGENT else verdict  # a Human + agent session's input outside every run is unsure
-    return recorded(con, session_id, runs, whole, pages.views(con, session_id))
+    return recorded(con, session_id, runs, whole, pages.views(con, session_id) if views is None else views)
 
 
 def recorded(con, session_id, runs, whole, views):
     """Every action of the session, oldest first, input merged as the module docstring says, with who took it."""
-    found = _raw_actions(con, session_id) + _page_opens(con, session_id) or _replay_actions(con, session_id, views)
+    found = _raw_actions(con, session_id) + _page_opens(con, session_id)
+    if not found and not any(view is not None for view in views):
+        found = _replay_actions(con, session_id, views)
     merged = []
     for t, kind, target, view in sorted(found, key=lambda action: action[0]):
         last = merged[-1] if merged else None
         if (last and last["view"] == view and t - last["until"] <= numbers()["action_merge_ms"]
-                and _joins(last, kind, target)):
+                and _joins(last, kind, target) and _same_page(views, view, last["until"], t)):
             last["until"] = t
             last["kind"] = TYPE if TYPE in (kind, last["kind"]) else last["kind"]
             continue
@@ -102,6 +104,11 @@ def _joins(last, kind, target):
     if kind in KEYBOARD and last["kind"] in KEYBOARD:
         return last["target"] == target
     return kind == SCROLL and last["kind"] == SCROLL
+
+
+def _same_page(views, view, start, end):
+    """Whether no new address opened in this page view between start and end."""
+    return not any(address.t is not None and start < address.t <= end for address in views.get(view, ())[1:])
 
 
 def _raw_actions(con, session_id):

@@ -28,23 +28,27 @@ VERIFIED = "verified"  # data/api.json certainty: a name checked by a signature 
 
 
 def summaries(con, rows, now, zone):
-    from agentcake.api import actions  # it reads visits.py, which imports this module when first needed
+    from agentcake.api import actions, pages  # they read visits.py, which imports this module when first needed
     found = tabs.parts(con, [row.id for row in rows])
     ids = [part.id for listed in found.values() for part in listed]
-    stored, pages = runs(con, ids), _addresses(con, ids)
+    stored = runs(con, ids)
     out = []
     for row in rows:
         listed = found[row.id]
         epoch, length = tabs.clock(listed)
-        taken = [action for part in listed
-                 for action in actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []))]
+        taken, count = [], 0
+        for part in listed:
+            views = pages.views(con, part.id)
+            part_actions = actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []), views)
+            taken.extend(part_actions)
+            count += len(pages.Visit(views, part_actions, part.epoch).pages)
         named = names(listed, row.verdict)
         lead, certainty = named[0] if named else (None, None)
         summary = {"id": row.id, "verdict": row.verdict, "evidence": row.evidence, "agent_turns": row.turns,
                    **visits.session_agent_fields(lead), "certainty": certainty,
                    "when": periods.when(row.start_ms, now, zone),
                    "duration_ms": length,
-                   "pages": sum(visits.page_count(pages.get(part.id, {})) for part in listed),
+                   "pages": count,
                    "share": actions.share(taken)}
         if len(listed) == 1 and stored.get(listed[0].id):
             summary["segments"] = visits.relative(stored[listed[0].id], epoch, length)
@@ -89,16 +93,6 @@ def runs(con, ids):
                                                              "t_start", ids):
             out.setdefault(session_id, []).append((t_start, t_end, actor))
     return out
-
-
-def _addresses(con, ids):
-    """{session id: visits.addresses()} of the tab sessions, in one query."""
-    found = {}
-    if ids:
-        for session_id, pv, t, url in con.execute(f"SELECT session_id, pv, t, url FROM batches WHERE session_id IN "
-                                                  f"({_in(ids)}) AND url IS NOT NULL ORDER BY session_id, pv, seq", ids):
-            found.setdefault(session_id, []).append((pv, t, url))
-    return {session_id: visits.addresses(rows) for session_id, rows in found.items()}
 
 
 def _in(ids):

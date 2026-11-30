@@ -28,6 +28,7 @@ var accepted = { e: 0, r: 0, x: 0 }
 var dropped = { e: 0, r: 0, x: 0, b: 0 }
 var header = null
 var endpoint = null
+var batchUrl = null
 var seq = 0
 var interval = CFG.batch.interval_min_ms
 var timer = null
@@ -41,12 +42,17 @@ function emptyRecords() {
   return { e: [], r: [], x: [] }
 }
 
+function currentUrl() {
+  return location.origin + location.pathname + location.search
+}
+
 /** Adds one record to the buffer. Over the per-page limit or CFG.batch.max_record_bytes it is counted, not kept; a
  * replay event while the tab is idle is dropped, and an activity record may first begin a new session (session.js). */
 C.push = function (stream, record) {
   if (C.off) return
-  C.navigation.check()
+  if (C.navigation) C.navigation.check(stream === 'r' && record ? record.t : undefined)
   if (!C.session.admit(stream, record)) return
+  batchUrl = currentUrl()
   if (accepted[stream] >= CFG.limits.records_per_page[stream]) {
     dropped[stream]++
     return
@@ -82,6 +88,10 @@ C.flushSoon = function (why) {
 C.flush = function (why) {
   sizeFlushQueued = false
   if (C.off || !header) return false
+  if (why !== CFG.session.flush_why) {
+    if (C.navigation) C.navigation.check()
+    batchUrl = currentUrl()
+  }
   var exit = why === EXIT
   if (exit) sendCompressingPlain()
   var groups = takeGroups()
@@ -97,6 +107,7 @@ C.transport = {
   start: function (url, fixedHeader) {
     endpoint = url
     header = fixedHeader
+    batchUrl = currentUrl()
     C.onStop(function () {
       clearTimeout(timer)
     })
@@ -166,7 +177,7 @@ function makeBatch(records, why) {
   })
   head.seq = seq++
   head.t = C.now()
-  head.u = location.origin + location.pathname + location.search
+  head.u = why === CFG.session.flush_why && batchUrl ? batchUrl : currentUrl()
   head.why = why
   var token = C.token.pending()
   if (token) head.st = token
