@@ -204,49 +204,76 @@ Those developers don't endorse or sponsor AgentCake. All trademarks belong to th
 
 ## FAQ
 
-**What is a session?**
+<details>
+<summary>What is a session?</summary>
 
 When a human or agent visits your website, AgentCake starts a session and assigns it a unique session ID. The session ends after 30 minutes without activity in any tab, or when it reaches the 24-hour limit.
 
-**What do Human, Agent and Script bot mean?**
+</details>
+
+<details>
+<summary>What do Human, Agent and Script bot mean?</summary>
 
 - **Human:** Human activity or a session with limited evidence.
 - **Agent only:** Agent activity with no human activity detected.
 - **Human + agent:** Both human and agent activity detected.
 - **Script bot:** A known bot that runs our page script.
 
-**What does Limited evidence mean?**
+</details>
+
+<details>
+<summary>What does Limited evidence mean?</summary>
 
 There isn't enough evidence to determine whether the visitor is a human or an agent. These sessions are counted as Human.
 
 Behavioral analysis is currently skipped on mobile and tablet browsers.
 
-**What do Verified, Likely and Unnamed mean?**
+</details>
+
+<details>
+<summary>What do Verified, Likely and Unnamed mean?</summary>
 
 - **Verified:** The agent or bot's identity is confirmed through a digital signature or published IP ranges.
 - **Likely:** The name is self-reported or identified through known traces.
 - **Unnamed:** An agent is detected, but we don't know which agent it is.
 
-**How are visitors counted?**
+</details>
+
+<details>
+<summary>How are visitors counted?</summary>
 
 If a session involves agent activity, including Human + agent sessions, the visitor is counted as an Agent visitor. If a session has no agent involvement, the visitor is counted as a Human visitor.
 
 Visitors are counted once per category within the selected date range.
 
-**How are page views counted?**
+</details>
+
+<details>
+<summary>How are page views counted?</summary>
 
 If a session involves agent activity, including Human + agent sessions, all page views count as Agent page views. If the session is a Human session, all page views count as Human page views.
 
-**What is active time spent?**
+</details>
+
+<details>
+<summary>What is active time spent?</summary>
 
 The average time your website is visible in the browser per session. Background tabs and minimized windows don't count, and overlapping time across tabs is counted only once.
 
-**Where can I see Script bot traffic?**
+</details>
+
+<details>
+<summary>Where can I see Script bot traffic?</summary>
 
 You can find Script bot traffic in the dashboard's overall metrics, Script bot cards and Session replay.
 
 Charts, tables and the Path funnel exclude Script bots. Crawlers that don't run our page script are not recorded.
 
-**Which time zone does AgentCake use?**
+</details>
+
+<details>
+<summary>Which time zone does AgentCake use?</summary>
 
 The time zone selected in Settings. By default, it uses your server or computer's time zone.
+
+</details>
