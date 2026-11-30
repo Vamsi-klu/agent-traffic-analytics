@@ -4,7 +4,7 @@ import { Link } from "react-router"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import type { Overview } from "@/data/types"
+import type { DateRange, Overview } from "@/data/types"
 import { integer, percent } from "@/lib/format"
 import { agentAbout, avatarName } from "@/lib/taxonomy"
 import { WORDS } from "@/lib/words"
@@ -22,11 +22,12 @@ function Eyebrow() {
  *  analytics writes them ("+12", "vs. 30 prior"), each agent by name with its avatar (Unnamed together, with the one
  *  grey avatar), and the newest three. Agent only and Human + agent aren't split here: the main dashboard counts Human
  *  and Agent; the session list's filter and the categories block name the two kinds. */
-export function Spotlight({ overview }: { overview: Overview }) {
+export function Spotlight({ overview, range }: { overview: Overview; range?: DateRange }) {
   const { counts, latest_agent: latest, agent_earlier: prior } = overview
   // all time has no earlier range: no comparison at all, rather than a made-up 0
   const delta = prior === null ? null : counts.agent - prior
   const Trend = delta !== null && delta < 0 ? TrendingDown : TrendingUp
+  const sessionsLink = (agent?: string) => `/sessions?${new URLSearchParams({ filter: "agent", ...(agent && { agent }), ...(range && { range }) })}`
   return (
     <Card variant="highlight" aria-labelledby="spot-title">
       <CardContent className="grid gap-5 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
@@ -46,7 +47,7 @@ export function Spotlight({ overview }: { overview: Overview }) {
             {overview.agents_seen.map((agent) => (
               <li key={agent.label}>
                 {agent.name ? (
-                  <Link to={`/sessions?filter=agent&agent=${encodeURIComponent(agent.label)}`} className="flex items-center gap-x-1.5 hover:underline">
+                  <Link to={sessionsLink(agent.label)} className="flex items-center gap-x-1.5 hover:underline">
                     <AgentAvatar name={avatarName(agent)} className="size-5" /><b>{integer(agent.sessions)}</b><span className="font-bold minimal:font-normal minimal:text-muted-foreground">{agent.label}</span>
                   </Link>
                 ) : (
@@ -58,7 +59,7 @@ export function Spotlight({ overview }: { overview: Overview }) {
             ))}
           </ul>
           <div className="flex flex-wrap items-center gap-3">
-            <Button asChild><Link to="/sessions?filter=agent"><Play aria-hidden />{WORDS.watchReplays}</Link></Button>
+            <Button asChild><Link to={sessionsLink()}><Play aria-hidden />{WORDS.watchReplays}</Link></Button>
             <span className="text-xs text-muted-foreground">{`${percent(counts.agent, counts.all)}% of all sessions`}</span>
           </div>
         </div>

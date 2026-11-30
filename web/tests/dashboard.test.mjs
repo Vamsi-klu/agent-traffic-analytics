@@ -12,7 +12,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { after, before, test } from "node:test"
 import { bytes, integer, mbToBytes, minutes } from "../src/lib/format.ts"
-import { CLARITY, WORDS } from "../src/lib/words.ts"
+import { CLARITY, RANGES, WORDS } from "../src/lib/words.ts"
 import { VISIT_UPGRADE, avatarLooks, openTab, sample, scrolled, startApp, unsureGrey } from "./app.mjs"
 
 const WAIT_MS = 15000
@@ -20,7 +20,7 @@ let app
 before(async () => { app = await startApp() })
 after(() => app?.close())
 
-const overview = sample("overview"), web = sample("web"), setup = sample("setup")
+const overview = sample("overview"), web = sample("web"), setup = sample("setup"), sessions = sample("sessions")
 const judging = JSON.parse(readFileSync(new URL("../../agentcake/data/judging.en.json", import.meta.url), "utf8"))
 const UNNAMED = judging.names.unnamed.label
 /** What the pages call the samples' agent no name fits: an automated browser. */
@@ -690,6 +690,124 @@ test("each agent in the Agent block links to its own label's sessions: a product
   try {
     const links = tab.page.getByRole("list", { name: "Agents by name" }).getByRole("link")
     assert.deepEqual(await links.evaluateAll((all) => all.map((a) => a.getAttribute("href"))),
-      named.map((a) => `#/sessions?filter=agent&agent=${encodeURIComponent(a.label)}`), "the label the count is of")
+      named.map((a) => `#/sessions?${new URLSearchParams({ filter: "agent", agent: a.label, range: "7d" })}`), "the label the count is of")
+  } finally { await tab.close() }
+})
+
+test("for every date range, the Agent block's named agent links and Watch replays preserve range, including after changing the Date range dropdown", async () => {
+  const named = overview.agents_seen.filter((a) => a.name)
+  const expectedAgents = (range) => named.map((a) => `#/sessions?${new URLSearchParams({ filter: "agent", agent: a.label, range })}`)
+  const expectedWatch = (range) => `#/sessions?${new URLSearchParams({ filter: "agent", range })}`
+  for (const range of Object.keys(RANGES)) {
+    const tab = await open({ query: `?range=${range}` })
+    try {
+      const block = tab.page.locator('[aria-labelledby="spot-title"]')
+      const agentHrefs = await block.getByRole("list", { name: WORDS.agentsByName }).getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href")))
+      const watchHref = await block.getByRole("link", { name: WORDS.watchReplays }).getAttribute("href")
+      assert.deepEqual(agentHrefs, expectedAgents(range), `${range}: named agent links carry filter=agent, agent and range`)
+      assert.equal(watchHref, expectedWatch(range), `${range}: Watch replays carries filter=agent and range`)
+    } finally { await tab.close() }
+  }
+  const tab = await open()
+  try {
+    const block = tab.page.locator('[aria-labelledby="spot-title"]')
+    for (const range of ["24h", "30d", "all", "7d"]) {
+      const loaded = tab.page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return url.pathname === "/api/overview" && url.searchParams.get("range") === range
+      }, { timeout: WAIT_MS })
+      await tab.page.getByRole("combobox", { name: "Date range" }).click()
+      await tab.page.getByRole("option", { name: RANGES[range], exact: true }).click()
+      await tab.page.waitForURL((url) => new URLSearchParams(url.hash.split("?")[1]).get("range") === range, { timeout: WAIT_MS })
+      await loaded
+      await scrolled(tab.page)
+      const agentHrefs = await block.getByRole("list", { name: WORDS.agentsByName }).getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href")))
+      const watchHref = await block.getByRole("link", { name: WORDS.watchReplays }).getAttribute("href")
+      assert.deepEqual(agentHrefs, expectedAgents(range), `dropdown -> ${range}: named agent links update`)
+      assert.equal(watchHref, expectedWatch(range), `dropdown -> ${range}: Watch replays updates`)
+    }
+  } finally { await tab.close() }
+})
+
+test("clicking a Spotlight named agent link on #/dashboard?range=30d opens Session replay on Last 30 days with that agent's sessions", async () => {
+  const muse = overview.agents_seen.find((a) => a.name === "Muse")
+  const museSession = sessions.results.find((s) => s.agent_label === muse.label)
+  assert.ok(muse && museSession, "the sample has Muse · Cloud browser in both overview and sessions")
+  const emptyCounts = { all: 0, human: 0, agent: 0, bot: 0, agent_only: 0, human_agent: 0, thin: 0 }
+  const matchCounts = { all: 1, human: 0, agent: 1, bot: 0, agent_only: 1, human_agent: 0, thin: 0 }
+  const tab = await open({ query: "?range=30d" })
+  try {
+    await tab.page.route("**/api/sessions**", (route) => {
+      const q = new URL(route.request().url()).searchParams
+      const inRange = q.get("range") === "30d" && q.get("verdict") === "agent" && q.get("agent") === muse.label
+      return route.fulfill({
+        json: inRange
+          ? { ...sessions, counts: matchCounts, total: 1, agent_names: [muse.label], results: [museSession], next: null }
+          : { ...sessions, counts: emptyCounts, total: 0, agent_names: [], results: [], next: null },
+      })
+    })
+    const block = tab.page.locator('[aria-labelledby="spot-title"]')
+    const asked = tab.page.waitForResponse((response) => new URL(response.url()).pathname === "/api/sessions", { timeout: WAIT_MS })
+    await block.getByRole("list", { name: WORDS.agentsByName }).getByRole("link", { name: new RegExp(muse.label) }).click()
+    const response = await asked
+    const query = new URL(response.url()).searchParams
+    assert.deepEqual([query.get("verdict"), query.get("agent"), query.get("range")], ["agent", muse.label, "30d"])
+    await tab.page.waitForSelector('[aria-label="Session type"]', { timeout: WAIT_MS })
+    assert.equal((await tab.page.getByRole("combobox", { name: "Date range" }).innerText()).trim(), RANGES["30d"])
+    await tab.page.getByText("1 session, sorted from newest to oldest", { exact: true }).waitFor({ timeout: WAIT_MS })
+    assert.equal(await tab.page.locator(`a[href^="#/sessions/${museSession.id}"]`).count(), 1)
+    assert.equal(await tab.page.getByText("No sessions match your filters").count(), 0)
+  } finally { await tab.close() }
+})
+
+test("clicking Watch replays on #/dashboard?range=24h and #/dashboard?range=30d opens Session replay with the matching range and sessions", async () => {
+  const emptyCounts = { all: 0, human: 0, agent: 0, bot: 0, agent_only: 0, human_agent: 0, thin: 0 }
+  const matchCounts = { all: 1, human: 0, agent: 1, bot: 0, agent_only: 1, human_agent: 0, thin: 0 }
+  const cases = [
+    ["24h", sessions.results.find((s) => s.id === "7f3a-c1")],
+    ["30d", sessions.results.find((s) => s.id === "a91e-07")],
+  ]
+  for (const [range, match] of cases) {
+    assert.ok(match, `sample session for ${range}`)
+    const tab = await open({ query: `?range=${range}` })
+    try {
+      await tab.page.route("**/api/sessions**", (route) => {
+        const q = new URL(route.request().url()).searchParams
+        const inRange = q.get("range") === range && q.get("verdict") === "agent" && !q.get("agent")
+        return route.fulfill({
+          json: inRange
+            ? { ...sessions, counts: matchCounts, total: 1, results: [match], next: null }
+            : { ...sessions, counts: emptyCounts, total: 0, results: [], next: null },
+        })
+      })
+      const block = tab.page.locator('[aria-labelledby="spot-title"]')
+      const asked = tab.page.waitForResponse((response) => new URL(response.url()).pathname === "/api/sessions", { timeout: WAIT_MS })
+      await block.getByRole("link", { name: WORDS.watchReplays }).click()
+      const response = await asked
+      const query = new URL(response.url()).searchParams
+      assert.deepEqual([query.get("verdict"), query.get("range")], ["agent", range], range)
+      await tab.page.waitForSelector('[aria-label="Session type"]', { timeout: WAIT_MS })
+      assert.equal((await tab.page.getByRole("combobox", { name: "Date range" }).innerText()).trim(), RANGES[range], range)
+      await tab.page.getByText("1 session, sorted from newest to oldest", { exact: true }).waitFor({ timeout: WAIT_MS })
+      assert.equal(await tab.page.locator(`a[href^="#/sessions/${match.id}"]`).count(), 1, range)
+      assert.equal(await tab.page.getByText("No sessions match your filters").count(), 0, range)
+    } finally { await tab.close() }
+  }
+})
+
+test("the component overview renders Spotlight without adding range when the range prop is omitted", async () => {
+  const named = overview.agents_seen.filter((a) => a.name)
+  const tab = await openTab(app)
+  try {
+    await tab.page.goto(app.url("#/components"))
+    const block = tab.page.locator('[aria-labelledby="spot-title"]')
+    await block.waitFor({ timeout: WAIT_MS })
+    const agentHrefs = await block.getByRole("list", { name: WORDS.agentsByName }).getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href")))
+    const watchHref = await block.getByRole("link", { name: WORDS.watchReplays }).getAttribute("href")
+    assert.deepEqual(agentHrefs, named.map((a) => `#/sessions?${new URLSearchParams({ filter: "agent", agent: a.label })}`))
+    assert.equal(watchHref, "#/sessions?filter=agent")
+    for (const href of [...agentHrefs, watchHref]) {
+      assert.equal(new URLSearchParams(href.split("?")[1]).has("range"), false, `no range= in ${href}`)
+    }
   } finally { await tab.close() }
 })
