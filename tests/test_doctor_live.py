@@ -329,5 +329,69 @@ class StaticSite(PageChecks):
         self.assertEqual(code, 1)  # no AgentCake runs in this test: its own lines fail
 
 
+class SameSitePath(PageChecks):
+    """Server mode on the same-site path (public_listen + path_prefix, no public_url): the WordPress plugin prints a
+    full URL on site_domain (site_setup.plugin_address), which Page loading cake.js accepts with and without www."""
+    DOMAIN = "brewbean.example"
+
+    def setUp(self):
+        super().setUp()
+        config.save_user(public_listen="0.0.0.0:8080", path_prefix="/cake", site_domain=self.DOMAIN, public_url="")
+
+    def page_with(self, src):
+        return page("Brew Bean", f'<script src="{src}" data-site="{SITE_KEY}" defer></script>')
+
+    def test_wordpress_plugin_address_passes_live_and_doctor_checks(self):
+        c = config.load_cfg()
+        address = site_setup.plugin_address(c)
+        self.assertEqual(address, f"https://{self.DOMAIN}/cake")
+        folder = tempfile.mkdtemp(prefix="cake-test-site-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        make_site("wordpress", folder, None, mounted=True)
+        config.save_user(site_dir=folder)
+        url = self.serve(self.mounted(html=self.page_with(f"{address}/cake.js")))
+        checks = self.checks(url, framework="wordpress")
+        for name in NAMES:
+            ok, info = self.line(checks, name)
+            self.assertIs(ok, True, f"{name}: {info}")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            doctor.doctor(folder, url)
+        lines = out.getvalue().splitlines()
+        site = lines[lines.index(wording.text("doctor_site_header")) + 1:]
+        self.assertIn(f"[PASS] {wording.text('doctor_live_script')}: ", "\n".join(site))
+        self.assertFalse([line for line in site if line.startswith("[FAIL]")], "\n".join(lines))
+
+    def test_own_domain_with_and_without_www_passes(self):
+        cases = (
+            (self.DOMAIN, (f"https://www.{self.DOMAIN}/cake/cake.js",)),
+            ("www." + self.DOMAIN, (f"https://www.{self.DOMAIN}/cake/cake.js", f"https://{self.DOMAIN}/cake/cake.js")),
+        )
+        for domain, srcs in cases:
+            config.save_user(site_domain=domain)
+            for src in srcs:
+                with self.subTest(domain=domain, src=src):
+                    url = self.serve(self.mounted(html=self.page_with(src)))
+                    ok, info = self.line(self.checks(url, framework="wordpress"), "doctor_live_script")
+                    self.assertIs(ok, True, info)
+
+    def test_mixed_case_plugin_address_and_empty_prefix_pass(self):
+        for domain, prefix in (("BrewBean.Example", "/cake"), ("WWW.BrewBean.Example", "/cake"), (self.DOMAIN, "")):
+            config.save_user(site_domain=domain, path_prefix=prefix)
+            address = site_setup.plugin_address(config.load_cfg())
+            self.assertEqual(address, f"https://{domain}{prefix}")
+            with self.subTest(domain=domain, prefix=prefix):
+                url = self.serve(self.mounted(html=self.page_with(f"{address}/cake.js")))
+                ok, info = self.line(self.checks(url, framework="wordpress"), "doctor_live_script")
+                self.assertIs(ok, True, info)
+
+    def test_other_origins_and_loopback_fail(self):
+        for src in (f"https://stats.{self.DOMAIN}/cake/cake.js", "https://other.example/cake/cake.js",
+                    f"{config.base_url()}/cake.js"):
+            with self.subTest(src=src):
+                url = self.serve(self.mounted(html=self.page_with(src)))
+                self.assertIs(self.line(self.checks(url, framework="wordpress"), "doctor_live_script")[0], False)
+
+
 if __name__ == "__main__":
     unittest.main()
