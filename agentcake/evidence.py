@@ -50,7 +50,7 @@ TOKEN_HEADERS = ((("ua",), "user_agent"), (("al",), "accept_language"), (("ch", 
                  (("sf", "s"), "sec_fetch_site"), (("sf", "m"), "sec_fetch_mode"), (("sf", "d"), "sec_fetch_dest"),
                  (("sf", "u"), "sec_fetch_user"))  # protocol: the token payload's format
 TOKEN_PURPOSE, TOKEN_SIGNATURE, TOKEN_SIGNATURE_AGENT = "sp", "sg", "a"  # protocol: token payload fields
-MATCH_IP_FIELDS = ("range", "range_id", "range_kind", "operator", "verifies", "cloud", "cdn", "relay")
+MATCH_IP_FIELDS = ("range", "range_id", "range_kind", "operator", "verifies", "ranges", "cloud", "cdn", "relay")
 WEB_BOT_AUTH = "wba"  # the request facts key collect.py keeps a Web Bot Auth result under
 VERIFICATION_FIELDS = ("outcome", "code", "signer", "keyid", "label", "via", "claimed", "facts")
 PAGE_RECORD = "page"

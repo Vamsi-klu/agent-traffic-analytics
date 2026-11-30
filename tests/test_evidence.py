@@ -18,9 +18,12 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import geo_fixtures  # noqa: E402
-from verdict_cases import IPHONE, first_address  # noqa: E402
-from agentcake import collect, config, edge_secret, edge_token, evidence, geoip, store, streams  # noqa: E402
+from test_lists_overlap import shared_address  # noqa: E402
+from verdict_cases import GOOGLEBOT, IPHONE, first_address  # noqa: E402
+from agentcake import (collect, config, edge_secret, edge_token, evidence, geoip, log_match, logs, store,  # noqa: E402
+                       streams)
 from agentcake.datafiles import load  # noqa: E402
+from agentcake.detect import lists, verdict  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 
 KEY = "ck_evidence_test"
@@ -29,6 +32,7 @@ PV1, PV2 = "a1" * 16, "b2" * 16
 T0 = 1_794_500_000_000
 S = 1000
 CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
+GPTBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot"
 LB = load("data/lb_headers.json")["headers"]
 
 
@@ -258,6 +262,59 @@ class ServerMode(EvidenceCase):
         self.assertEqual((signatures["collector"].outcome, signatures["collector"].code,
                           signatures["collector"].claimed), ("declared", "claim-only", "chatgpt.com"))
         self.assertEqual((signatures["server"].outcome, signatures["server"].claimed), ("declared", "chatgpt.com"))
+
+    def test_overlapping_published_ranges_survive_collect_and_verify_gptbot(self):
+        address = shared_address(lists.current(), "openai-searchbot", "openai-gptbot")
+        env = {"userAgent": GPTBOT, "platform": "Linux x86_64", "anyPointer": ["fine"], "maxTouchPoints": 0}
+        self.post(page_batch(PV1, 1, T0, env=env, ua=GPTBOT), T0, public=True,
+                  **{"User-Agent": GPTBOT, LB["ip"]: address})
+        case, _, _ = self.evidence()
+        self.assertEqual([item["range_id"] for item in case["network"]["ranges"]],
+                         ["openai-searchbot", "openai-gptbot"])
+        self.assertEqual(case["network"]["verifies"], ["oai-searchbot", "gptbot"])
+        result = verdict.decide(case)
+        self.assertEqual((result["class"], result["name"], result["verification"], result["impersonating"]),
+                         ("bot", "gptbot", "verified", None))
+        ip_reason = next(r for r in result["reasons"] if r["id"] == "verify.ip-range")
+        self.assertEqual(ip_reason["value"], "openai-gptbot")
+
+    def test_overlapping_published_ranges_survive_imported_server_log(self):
+        address = shared_address(lists.current(), "openai-searchbot", "openai-gptbot")
+        env = {"userAgent": GPTBOT, "platform": "Linux x86_64", "anyPointer": ["fine"], "maxTouchPoints": 0}
+        self.post(page_batch(PV1, 1, T0, env=env, ua=GPTBOT), T0, public=True,
+                  **{"User-Agent": GPTBOT, LB["ip"]: address})
+        envelope = {"v": logs.ENVELOPE_VERSION, "run": "overlap-test", "format": "caddy-json", "fields": {},
+                    "records": [{"t": T0 + 500, "ip": address, "m": "GET", "u": "/demo", "s": 200,
+                                 "h": "shop.example", "sc": "https", "hd": {"user-agent": GPTBOT}}]}
+        counts = log_match.record(self.con, envelope, T0 + 5 * S, config.load_cfg())
+        self.con.commit()
+        self.assertEqual(counts["matched"], 1)
+        log_facts = json.loads(self.con.execute(
+            "SELECT facts FROM requests WHERE session_id=? AND seq IS NULL", (SID,)).fetchone()[0])
+        self.assertEqual([item["range_id"] for item in log_facts["ranges"]], ["openai-searchbot", "openai-gptbot"])
+        case, _, _ = self.evidence()
+        self.assertEqual([item["range_id"] for item in case["network"]["ranges"]],
+                         ["openai-searchbot", "openai-gptbot"])
+        result = verdict.decide(case)
+        self.assertEqual((result["class"], result["name"], result["verification"], result["impersonating"]),
+                         ("bot", "gptbot", "verified", None))
+
+    def test_legacy_request_row_without_ranges_stays_compatible(self):
+        address = first_address("google-common-crawlers")
+        env = {"userAgent": GOOGLEBOT, "platform": "Linux x86_64", "anyPointer": ["fine"], "maxTouchPoints": 0}
+        self.post(page_batch(PV1, 1, T0, env=env, ua=GOOGLEBOT), T0, public=True,
+                  **{"User-Agent": GOOGLEBOT, LB["ip"]: address})
+        rowid, text = self.con.execute("SELECT rowid, facts FROM requests WHERE session_id=?", (SID,)).fetchone()
+        legacy = json.loads(text)
+        legacy.pop("ranges", None)
+        self.con.execute("UPDATE requests SET facts=? WHERE rowid=?", (json.dumps(legacy), rowid))
+        self.con.commit()
+        case, _, _ = self.evidence()
+        self.assertIsNone(case["network"]["ranges"])
+        self.assertEqual(case["network"]["range_id"], "google-common-crawlers")
+        self.assertIn("googlebot", case["network"]["verifies"])
+        result = verdict.decide(case)
+        self.assertEqual((result["class"], result["name"], result["verification"]), ("bot", "googlebot", "verified"))
 
 
 class OldVisits(EvidenceCase):

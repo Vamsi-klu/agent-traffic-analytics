@@ -14,10 +14,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
+from test_lists_overlap import exclusive_address, shared_address  # noqa: E402
 from verdict_cases import (CHATGPT_USER, CHROME_MAC, GOOGLEBOT, HEADLESS, MANUS, declared, evidence,  # noqa: E402
                            first_address, forged, verified)
-from agentcake.detect import verdict_identity  # noqa: E402
+from agentcake.detect import lists, verdict, verdict_identity  # noqa: E402
 
+GPTBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot"
+OAI_SEARCHBOT = ("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; "
+                 "+https://openai.com/searchbot")
 
 
 def identify(**kwargs):
@@ -26,6 +30,10 @@ def identify(**kwargs):
 
 def reason_ids(identity):
     return [r["id"] for r in identity.reasons]
+
+
+def find_reason(identity, reason_id):
+    return next(r for r in identity.reasons if r["id"] == reason_id)
 
 
 class FromSignals(unittest.TestCase):
@@ -125,6 +133,146 @@ class Verifying(unittest.TestCase):
         found = identify(uas=CHATGPT_USER, address=first_address("openai-chatgpt-user"))
         methods = {(c["name"], c["layer"], c["method"]) for c in found.candidates}
         self.assertEqual(methods, {("chatgpt-user", "name", "ua"), ("chatgpt-user", "verify", "ip")})
+
+
+class OverlappingRanges(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.snapshot = lists.current()
+        cls.shared_ip = shared_address(cls.snapshot, "openai-searchbot", "openai-gptbot")
+        cls.searchbot_only_ip = exclusive_address(cls.snapshot, "openai-searchbot", "openai-gptbot")
+
+    def test_shared_openai_ip_verifies_gptbot_with_gptbot_range(self):
+        found = identify(uas=GPTBOT, address=self.shared_ip)
+        self.assertEqual((found.entry["id"], found.status, found.via, found.impersonating),
+                         ("gptbot", "verified", "ip", None))
+        ip_reason = find_reason(found, "verify.ip-range")
+        self.assertEqual(ip_reason["value"], "openai-gptbot")
+        self.assertEqual((ip_reason["facts"]["range"], ip_reason["facts"]["operator"]), ("OpenAI GPTBot", "OpenAI"))
+        candidate = next(c for c in found.candidates if (c["name"], c["method"]) == ("gptbot", "ip"))
+        self.assertEqual(candidate["evidence"], {"range": "openai-gptbot"})
+
+    def test_shared_openai_ip_verifies_oai_searchbot_with_searchbot_range(self):
+        found = identify(uas=OAI_SEARCHBOT, address=self.shared_ip)
+        self.assertEqual((found.entry["id"], found.status, found.via, found.impersonating),
+                         ("oai-searchbot", "verified", "ip", None))
+        ip_reason = find_reason(found, "verify.ip-range")
+        self.assertEqual(ip_reason["value"], "openai-searchbot")
+        self.assertEqual((ip_reason["facts"]["range"], ip_reason["facts"]["operator"]),
+                         ("OpenAI OAI-SearchBot", "OpenAI"))
+
+    def test_shared_openai_ip_still_flags_unrelated_bot_as_impersonation(self):
+        found = identify(uas=GOOGLEBOT, address=self.shared_ip)
+        self.assertEqual((found.entry, found.status, found.impersonating["id"]), (None, "impersonation", "googlebot"))
+
+    def test_gptbot_on_non_overlapping_searchbot_ip_is_impersonation(self):
+        found = identify(uas=GPTBOT, address=self.searchbot_only_ip)
+        self.assertEqual((found.entry, found.status, found.impersonating["id"]), (None, "impersonation", "gptbot"))
+
+    def test_verdict_decide_classifies_shared_ip_gptbot_as_verified_bot(self):
+        result = verdict.decide(evidence(uas=GPTBOT, platform="Linux x86_64", address=self.shared_ip))
+        self.assertEqual((result["class"], result["name"], result["verification"], result["confidence"],
+                          result["impersonating"]), ("bot", "gptbot", "verified", "certain", None))
+        ip_reason = next(r for r in result["reasons"] if r["id"] == "verify.ip-range")
+        self.assertEqual(ip_reason["value"], "openai-gptbot")
+
+    def test_second_operator_in_overlap_is_cited_in_reason_and_candidate(self):
+        net = {
+            "range": "Alpha Bot", "range_id": "alpha-bot", "range_kind": "bot", "operator": "Alpha",
+            "verifies": ["oai-searchbot", "gptbot"],
+            "ranges": [
+                {"range": "Alpha Bot", "range_id": "alpha-bot", "range_kind": "bot", "operator": "Alpha",
+                 "verifies": ["oai-searchbot"]},
+                {"range": "Beta GPTBot", "range_id": "beta-gptbot", "range_kind": "bot", "operator": "Beta",
+                 "verifies": ["gptbot"]},
+            ],
+            "cloud": None, "cdn": None, "relay": None,
+        }
+        case = dict(evidence(uas=GPTBOT, address=None), network=net)
+        found = verdict_identity.identify(case)
+        self.assertEqual((found.entry["id"], found.status, found.via), ("gptbot", "verified", "ip"))
+        ip_reason = find_reason(found, "verify.ip-range")
+        self.assertEqual((ip_reason["value"], ip_reason["facts"]["range"], ip_reason["facts"]["operator"]),
+                         ("beta-gptbot", "Beta GPTBot", "Beta"))
+        candidate = next(c for c in found.candidates if (c["name"], c["method"]) == ("gptbot", "ip"))
+        self.assertEqual(candidate["evidence"], {"range": "beta-gptbot"})
+
+    def test_bot_before_agent_overlap_still_detects_agent_infrastructure(self):
+        net = {
+            "range": "Example Bot", "range_id": "example-bot", "range_kind": "bot", "operator": "BotOp",
+            "verifies": ["oai-searchbot", "chatgpt-user"],
+            "ranges": [
+                {"range": "Example Bot", "range_id": "example-bot", "range_kind": "bot", "operator": "BotOp",
+                 "verifies": ["oai-searchbot"]},
+                {"range": "Example Agent", "range_id": "example-agent", "range_kind": "agent", "operator": "AgentOp",
+                 "verifies": ["chatgpt-user"]},
+            ],
+            "cloud": None, "cdn": None, "relay": None,
+        }
+        expected = {"operator": "AgentOp", "range": "Example Agent", "range_id": "example-agent"}
+        for uas, status in ((CHROME_MAC, None), (GOOGLEBOT, "impersonation"), (MANUS, "self_reported")):
+            with self.subTest(status=status):
+                found = verdict_identity.identify(dict(evidence(uas=uas, address=None), network=net))
+                self.assertEqual(found.status, status)
+                self.assertEqual(found.infrastructure, expected)
+                agent_reason = find_reason(found, "verify.ip-agent-range")
+                self.assertEqual((agent_reason["value"], agent_reason["facts"]["range"],
+                                  agent_reason["facts"]["operator"]), ("example-agent", "Example Agent", "AgentOp"))
+
+    def test_unnamed_visit_in_bot_ranges_emits_verify_ip_bot_range(self):
+        net = {
+            "range": "Example Bot", "range_id": "example-bot", "range_kind": "bot", "operator": "BotOp",
+            "verifies": ["oai-searchbot"],
+            "ranges": [{"range": "Example Bot", "range_id": "example-bot", "range_kind": "bot", "operator": "BotOp",
+                        "verifies": ["oai-searchbot"]}],
+            "cloud": None, "cdn": None, "relay": None,
+        }
+        found = verdict_identity.identify(dict(evidence(uas=CHROME_MAC, address=None), network=net))
+        self.assertIsNone(found.infrastructure)
+        bot_reason = find_reason(found, "verify.ip-bot-range")
+        self.assertEqual((bot_reason["value"], bot_reason["facts"]["range"], bot_reason["facts"]["operator"]),
+                         ("example-bot", "Example Bot", "BotOp"))
+
+
+class LegacyNetworkShape(unittest.TestCase):
+    """Rows stored before `ranges` existed have `ranges: None` or omit the key entirely."""
+
+    def _variants(self, base):
+        return (dict(base), dict(base, ranges=None))
+
+    def test_legacy_row_verifies_declared_name(self):
+        base = {"range": "Google common crawlers", "range_id": "google-common-crawlers", "range_kind": "bot",
+                "operator": "Google", "verifies": ["googlebot"], "cloud": None, "cdn": None, "relay": None}
+        for net in self._variants(base):
+            found = verdict_identity.identify(dict(evidence(uas=GOOGLEBOT, address=None), network=net))
+            self.assertEqual((found.entry["id"], found.status, found.via), ("googlebot", "verified", "ip"))
+            self.assertEqual(find_reason(found, "verify.ip-range")["value"], "google-common-crawlers")
+
+    def test_legacy_row_detects_agent_infrastructure(self):
+        base = {"range": "OpenAI ChatGPT-User", "range_id": "openai-chatgpt-user", "range_kind": "agent",
+                "operator": "OpenAI", "verifies": ["chatgpt-user"], "cloud": None, "cdn": None, "relay": None}
+        for net in self._variants(base):
+            found = verdict_identity.identify(dict(evidence(uas=CHROME_MAC, address=None), network=net))
+            self.assertEqual(found.infrastructure, {"operator": "OpenAI", "range": "OpenAI ChatGPT-User",
+                                                    "range_id": "openai-chatgpt-user"})
+            self.assertIn("verify.ip-agent-range", reason_ids(found))
+
+    def test_legacy_row_emits_bot_range_reason(self):
+        base = {"range": "OpenAI GPTBot", "range_id": "openai-gptbot", "range_kind": "bot",
+                "operator": "OpenAI", "verifies": ["gptbot"], "cloud": None, "cdn": None, "relay": None}
+        for net in self._variants(base):
+            found = verdict_identity.identify(dict(evidence(uas=CHROME_MAC, address=None), network=net))
+            self.assertIsNone(found.infrastructure)
+            self.assertEqual(find_reason(found, "verify.ip-bot-range")["value"], "openai-gptbot")
+
+    def test_empty_legacy_row_matches_nothing(self):
+        base = {"range": None, "range_id": None, "range_kind": None, "operator": None, "verifies": [],
+                "cloud": "AWS", "cdn": None, "relay": None}
+        for net in self._variants(base):
+            unnamed = verdict_identity.identify(dict(evidence(uas=CHROME_MAC, address=None), network=net))
+            self.assertEqual((unnamed.entry, unnamed.infrastructure, reason_ids(unnamed)), (None, None, []))
+            spoofed = verdict_identity.identify(dict(evidence(uas=GOOGLEBOT, address=None), network=net))
+            self.assertEqual((spoofed.status, spoofed.impersonating["id"]), ("impersonation", "googlebot"))
 
 
 if __name__ == "__main__":
