@@ -182,49 +182,76 @@ AgentCake 在你的电脑或服务器上根据四类线索判断谁在操作。
 
 ## 常见问题
 
-**什么是会话？**
+<details>
+<summary>什么是会话？</summary>
 
 真人或 agent 访问你的网站时，AgentCake 会开始一个会话，并为它分配一个唯一的会话 ID。所有标签页都 30 分钟没有活动，或者会话达到 24 小时上限时，会话结束。
 
-**Human、Agent 和 Script bot 分别是什么意思？**
+</details>
+
+<details>
+<summary>Human、Agent 和 Script bot 分别是什么意思？</summary>
 
 - **Human**：真人活动，或证据有限的会话。
 - **Agent only**：有 agent 活动，且没有检测到真人活动。
 - **Human + agent**：同时检测到真人活动和 agent 活动。
 - **Script bot**：运行我们的页面脚本的已知机器人。
 
-**Limited evidence（证据有限）是什么意思？**
+</details>
+
+<details>
+<summary>Limited evidence（证据有限）是什么意思？</summary>
 
 没有足够的证据判断访问者是真人还是 agent。这类会话算作 Human。
 
 目前，在手机和平板的浏览器上会跳过行为分析。
 
-**Verified、Likely 和 Unnamed 是什么意思？**
+</details>
+
+<details>
+<summary>Verified、Likely 和 Unnamed 是什么意思？</summary>
 
 - **Verified**：agent 或机器人的身份已通过数字签名或公开的 IP 范围确认。
 - **Likely**：名称是自报的，或者是根据已知痕迹识别出来的。
 - **Unnamed**：检测到了 agent，但我们不知道是哪个 agent。
 
-**访问者怎么算？**
+</details>
+
+<details>
+<summary>访问者怎么算？</summary>
 
 如果会话中有 agent 活动（包括 Human + agent 会话），访问者就算作 Agent 访问者。如果会话中没有 agent 参与，访问者就算作 Human 访问者。
 
 在所选时间范围内，访问者在每个分类中只算一次。
 
-**页面浏览怎么算？**
+</details>
+
+<details>
+<summary>页面浏览怎么算？</summary>
 
 如果会话中有 agent 活动（包括 Human + agent 会话），其中所有的页面浏览都算作 Agent 页面浏览。如果会话是 Human 会话，其中所有的页面浏览都算作 Human 页面浏览。
 
-**什么是活跃时间（Active time spent）？**
+</details>
+
+<details>
+<summary>什么是活跃时间（Active time spent）？</summary>
 
 每个会话中，你的网站在浏览器里可见的平均时间。后台标签页和最小化的窗口不算，多个标签页重叠的时间只算一次。
 
-**在哪里可以看到 Script bot 流量？**
+</details>
+
+<details>
+<summary>在哪里可以看到 Script bot 流量？</summary>
 
 你可以在仪表板的总体指标、Script bot 卡片和 Session replay 中找到 Script bot 流量。
 
 图表、表格和 Path funnel 不包括 Script bot。不运行我们的页面脚本的爬虫不会被记录。
 
-**AgentCake 使用哪个时区？**
+</details>
+
+<details>
+<summary>AgentCake 使用哪个时区？</summary>
 
 Settings 中选择的时区。默认情况下，使用你的服务器或电脑的时区。
+
+</details>
