@@ -18,8 +18,10 @@ that moment. Who acted on a page is named as the session categories are: a human
 human and an agent (Human + agent), or unknown when all its actions are; a page without actions names nobody (None:
 the page shows a dash, as no one acted on it).
 
-    views(con, session_id) -> {page view: [Address]}   each page view's address and its later ones, oldest first; None:
-                                                       the session's own address (cake 0.3.4)
+    signals(con, session_id) -> (routes, opens)        one pass over the env stream: routes for views() and page opens
+                                                       for actions.py
+    views(con, session_id, routes=None) -> {page view: [Address]}   each page view's address and its later ones, oldest
+                                                       first; None: the session's own address (cake 0.3.4)
     Visit(views, found, epoch)                         found: actions.recorded()
         .path_of(action)                               the address of the page an action was taken on
         .listed(length) -> [SessionPage]               the answer's "pages", in the order they opened
@@ -43,31 +45,38 @@ HUMAN_AGENT, UNKNOWN = "human_agent", "unknown"  # who acted on a page, as the s
 ROOT = "/"  # protocol: the path of an address without one
 
 
-def views(con, session_id):
-    """{page view: [Address]}: each page view's opening address and every later route change (env page/path signals
-    merged with batches.url for query strings and legacy recordings), oldest first; None: the session's own address."""
-    signals = _signal_routes(con, session_id)
-    batches = _batch_routes(con, session_id)
-    seen = dict.fromkeys((*batches, *signals))
-    out = {pv: _merge_view(signals.get(pv, ()), batches.get(pv, ())) for pv in seen if pv is not None}
-    url = con.execute("SELECT url FROM sessions WHERE id=?", (session_id,)).fetchone()[0]
-    out[None] = [Address(None, visits.page_path(url) if url else ROOT)]
-    return out
-
-
-def _signal_routes(con, session_id):
-    """{page view: [(t, ty, path)]} from env page/path records that carry a non-empty path."""
-    out = {}
+def signals(con, session_id):
+    """(routes, opens) from one pass over the session's env stream: routes is {page view: [(t, ty, path)]} for
+    page/path records with a non-empty path; opens is [(t, page view)] for page records with a timestamp."""
+    routes, opens = {}, []
+    page_mark, path_mark = f'"{web_time.PAGE}"', f'"{web_time.PATH}"'
     for ts, _, text, pv in streams.read_events(con, session_id, [web_time.SIGNALS], with_page=True):
-        if pv is None or (web_time.PAGE not in text and web_time.PATH not in text):
+        if page_mark not in text and path_mark not in text:
             continue
         record = json.loads(text)
-        ty, raw_path = record.get("ty"), record.get("p")
-        if ty not in (web_time.PAGE, web_time.PATH) or not isinstance(raw_path, str) or not raw_path:
+        ty = record.get("ty")
+        if ty == web_time.PAGE and record.get("t") is not None:
+            opens.append((record["t"], pv))
+        if pv is None or ty not in (web_time.PAGE, web_time.PATH):
+            continue
+        raw_path = record.get("p")
+        if not isinstance(raw_path, str) or not raw_path:
             continue
         when = _signal_time(record.get("t"), ts)
         if when is not None:
-            out.setdefault(pv, []).append((when, ty, raw_path))
+            routes.setdefault(pv, []).append((when, ty, raw_path))
+    return routes, opens
+
+
+def views(con, session_id, routes=None):
+    """{page view: [Address]}: each page view's opening address and every later route change (env page/path signals
+    merged with batches.url for query strings and legacy recordings), oldest first; None: the session's own address."""
+    signal_routes = signals(con, session_id)[0] if routes is None else routes
+    batches = _batch_routes(con, session_id)
+    seen = dict.fromkeys((*batches, *signal_routes))
+    out = {pv: _merge_view(signal_routes.get(pv, ()), batches.get(pv, ())) for pv in seen if pv is not None}
+    url = con.execute("SELECT url FROM sessions WHERE id=?", (session_id,)).fetchone()[0]
+    out[None] = [Address(None, visits.page_path(url) if url else ROOT)]
     return out
 
 

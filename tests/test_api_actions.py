@@ -10,10 +10,12 @@ are one scroll; a scroll the page made by itself is none, nor a touch of its own
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_api_pages import Recorded, T0  # noqa: E402
+from test_api_pages import Recorded, SITE, T0, page  # noqa: E402
 from agentcake import streams  # noqa: E402
+from agentcake.api import actions, session  # noqa: E402
 
 PV = "pv1"
 
@@ -63,6 +65,65 @@ class EveryAction(Recorded):
                    rec(1160, "dblclick", s="#size"), rec(3000, "touchstart"),
                    rec(3080, "touchend")]
         self.assertEqual(self.raw("clicked", records), ["Click #size", "Click #size"])
+
+
+class ReplayFallbackAndSignals(Recorded):
+    def test_rrweb_only_session_with_page_views_keeps_actions_without_duplicating_pages(self):
+        rrweb = [{"type": 4, "timestamp": T0, "data": {"href": SITE + "/pricing"}},
+                 {"type": 3, "timestamp": T0 + 1_000, "data": {"source": 2, "type": 2, "id": 7, "x": 5, "y": 5}},
+                 {"type": 3, "timestamp": T0 + 2_500, "data": {"source": 2, "type": 2, "id": 9, "x": 8, "y": 8}}]
+        streams.append(self.con, "rrweb-pv", "rrweb", [(e["timestamp"], e) for e in rrweb], T0 + 3_000)
+        self.record("rrweb-pv", "human", views=[(PV, None, [(T0 + 500, "/pricing")])], last_ms=T0 + 3_000)
+        body = self.detail("rrweb-pv")
+        self.assertEqual(body["session"]["pages"], 1)
+        self.assertEqual(body["session"]["share"], {"human": 100, "agent": 0, "unsure": 0})
+        self.assertEqual(body["pages"], [page("/pricing", 500, 2_500, 2, "human")])
+        self.assertEqual([(a["at_ms"], a["what"], a["page"]) for a in body["actions"]],
+                         [(1_000, "Click", "/pricing"), (2_500, "Click", "/pricing")])
+        listed = self.client.get("/api/sessions", range="all")
+        self.assertEqual(listed.status, 200, listed.body)
+        row = next(r for r in listed.body["results"] if r["id"] == "rrweb-pv")
+        self.assertEqual(row["pages"], 1)
+        self.assertEqual(row["share"], {"human": 100, "agent": 0, "unsure": 0})
+
+    def test_idle_continuation_with_rrweb_only_input_keeps_actions_across_spa_routes(self):
+        rrweb = [{"type": 4, "timestamp": T0, "data": {"href": SITE + "/pricing"}},
+                 {"type": 3, "timestamp": T0 + 1_000, "data": {"source": 2, "type": 2, "id": 7, "x": 5, "y": 5}},
+                 {"type": 3, "timestamp": T0 + 3_500, "data": {"source": 2, "type": 2, "id": 9, "x": 8, "y": 8}}]
+        streams.append(self.con, "idle-rrweb", "rrweb", [(e["timestamp"], e) for e in rrweb], T0 + 4_000)
+        signals = [(T0, {"t": T0, "ty": "session", "why": "idle"}, PV),
+                   (T0, {"t": T0, "ty": "path", "p": "/pricing"}, PV),
+                   (T0 + 3_000, {"t": T0 + 3_000, "ty": "path", "p": "/checkout"}, PV)]
+        self.record("idle-rrweb", "human", views=[(PV, None, [(T0 + 4_000, "/checkout")])],
+                    signals=signals, last_ms=T0 + 4_000)
+        body = self.detail("idle-rrweb")
+        self.assertEqual(body["session"]["pages"], 2)
+        self.assertEqual(body["session"]["share"], {"human": 100, "agent": 0, "unsure": 0})
+        self.assertEqual(body["pages"], [page("/pricing", 0, 3_000, 1, "human"),
+                                         page("/checkout", 3_000, 1_000, 1, "human")])
+        self.assertEqual([(a["at_ms"], a["page"]) for a in body["actions"]], [(1_000, "/pricing"), (3_500, "/checkout")])
+        listed = self.client.get("/api/sessions", range="all")
+        self.assertEqual(listed.status, 200, listed.body)
+        row = next(r for r in listed.body["results"] if r["id"] == "idle-rrweb")
+        self.assertEqual(row["pages"], 2)
+        self.assertEqual(row["share"], {"human": 100, "agent": 0, "unsure": 0})
+
+    def test_env_stream_is_read_once_per_tab_session(self):
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, PV),
+                   (T0 + 1_000, {"t": T0 + 1_000, "ty": "path", "p": "/pricing"}, PV)]
+        self.record("once", "human", views=[(PV, None, [(T0 + 1_500, "/pricing")])],
+                    inputs=[(T0 + 500, "click", PV), (T0 + 1_200, "click", PV)],
+                    signals=signals, last_ms=T0 + 2_000)
+
+        def env_reads(call):
+            with mock.patch.object(streams, "read_events", wraps=streams.read_events) as spy:
+                call()
+            return sum(1 for c in spy.call_args_list if c.args[2] == ["env"])
+
+        own = {"verdict": "human", "agent_turns": None, "evidence": None, "agent": None}
+        self.assertEqual(env_reads(lambda: session.seen(self.con, "once", own, T0, 2_000, 2_000)), 1)
+        self.assertEqual(env_reads(lambda: self.client.get("/api/sessions", range="all")), 1)
+        self.assertEqual(env_reads(lambda: actions.taken(self.con, "once", "human", None, [])), 1)
 
 
 if __name__ == "__main__":

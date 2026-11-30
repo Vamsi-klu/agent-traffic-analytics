@@ -38,8 +38,9 @@ def summaries(con, rows, now, zone):
         epoch, length = tabs.clock(listed)
         taken, count = [], 0
         for part in listed:
-            views = pages.views(con, part.id)
-            part_actions = actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []), views)
+            routes, opens = pages.signals(con, part.id)
+            views = pages.views(con, part.id, routes)
+            part_actions = actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []), views, opens)
             taken.extend(part_actions)
             count += len(pages.Visit(views, part_actions, part.epoch).pages)
         named = names(listed, row.verdict)

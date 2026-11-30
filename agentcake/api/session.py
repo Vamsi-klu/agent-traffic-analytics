@@ -132,8 +132,9 @@ def seen(con, session_id, own, epoch, length, end):
     handoffs = judged if judged is not None else behavior_timeline.handoffs(
         [{"who": who, "start": t_start, "end": t_end} for t_start, t_end, who in runs])
     whole = None if turns == HUMAN_AGENT else verdict  # a Human + agent session's input outside every segment is unsure
-    views = pages.views(con, session_id)
-    found = actions.recorded(con, session_id, runs, whole, views)
+    routes, opens = pages.signals(con, session_id)
+    views = pages.views(con, session_id, routes)
+    found = actions.recorded(con, session_id, runs, whole, views, opens)
     agent_acted = _agent_took_part(found, judged)
     visit = pages.Visit(views, found, epoch)
     layers = reasons.layers(layers_json, reasons_json, epoch, turns == HUMAN_AGENT, verdict)
