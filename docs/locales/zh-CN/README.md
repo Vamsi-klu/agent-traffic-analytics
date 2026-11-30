@@ -182,81 +182,49 @@ AgentCake 在你的电脑或服务器上根据四类线索判断谁在操作。
 
 ## 常见问题
 
-<details>
-<summary>什么是会话？</summary>
+**什么是会话？**
 
-会话就是一个浏览器对你网站的一次访问，这个浏览器里你网站的所有标签页都算在内。所有标签页超过 30 分钟没有活动，或者会话已经超过 24 小时，会话就结束。活动包括点击、滚动、打字和打开页面，但在密码框或其他私密输入框里打字不算。
+真人或 agent 访问你的网站时，AgentCake 会开始一个会话，并为它分配一个唯一的会话 ID。所有标签页都 30 分钟没有活动，或者会话达到 24 小时上限时，会话结束。
 
-</details>
+**Human、Agent 和 Script bot 分别是什么意思？**
 
-<details>
-<summary>Human、Agent 和 Script bot 分别是什么意思？</summary>
+- **Human**：真人活动，或证据有限的会话。
+- **Agent only**：有 agent 活动，且没有检测到真人活动。
+- **Human + agent**：同时检测到真人活动和 agent 活动。
+- **Script bot**：运行我们的页面脚本的已知机器人。
 
-- **Human**：AgentCake 判断只有真人使用了你的网站。AgentCake 无法判断的会话也算作 Human，并带有 **Limited evidence** 标记。
-- **Agent**：AgentCake 发现了能自己操作浏览器的软件留下的迹象，例如 Claude in Chrome 或 Playwright。迹象可以是[分类方式](#分类方式)里四类线索中的任何一类。**Agent only** 表示 AgentCake 没有发现真人参与，**Human + agent** 表示也发现了真人。
-- **Script bot**：有程序运行了页面脚本，并自称是 AgentCake 机器人列表里的某个机器人，例如搜索引擎。
+**Limited evidence（证据有限）是什么意思？**
 
-</details>
+没有足够的证据判断访问者是真人还是 agent。这类会话算作 Human。
 
-<details>
-<summary>Limited evidence（证据有限）是什么意思？</summary>
+目前，在手机和平板的浏览器上会跳过行为分析。
 
-AgentCake 没有发现明确的 agent 或机器人迹象，但也无法确认是真人。例如，在电脑上每个标签页都少于 3 次操作，或者有的线索指向真人，有的指向 agent。这样的会话算作 Human，并带有 **Limited evidence** 标记。
+**Verified、Likely 和 Unnamed 是什么意思？**
 
-浏览器报告是手机或平板时，AgentCake 会跳过行为判断，所以 agent 如果操作一台真实的手机，又没有留下痕迹，也可能算作 Human。
+- **Verified**：agent 或机器人的身份已通过数字签名或公开的 IP 范围确认。
+- **Likely**：名称是自报的，或者是根据已知痕迹识别出来的。
+- **Unnamed**：检测到了 agent，但我们不知道是哪个 agent。
 
-</details>
+**访问者怎么算？**
 
-<details>
-<summary>有多个标签页的会话怎么分类？</summary>
+如果会话中有 agent 活动（包括 Human + agent 会话），访问者就算作 Agent 访问者。如果会话中没有 agent 参与，访问者就算作 Human 访问者。
 
-AgentCake 先分别判断每个标签页，再给会话分类：只要在任何一个标签页里发现了 agent，就是 Agent；如果还发现了真人，就是 Human + agent；只有每个标签页都是 Script bot，才是 Script bot；其余的都是 Human。
+在所选时间范围内，访问者在每个分类中只算一次。
 
-</details>
+**页面浏览怎么算？**
 
-<details>
-<summary>Verified、Likely 和 Unnamed 是什么意思？</summary>
+如果会话中有 agent 活动（包括 Human + agent 会话），其中所有的页面浏览都算作 Agent 页面浏览。如果会话是 Human 会话，其中所有的页面浏览都算作 Human 页面浏览。
 
-**Verified** 和 **Likely** 表示 AgentCake 对名称有多大把握。
+**什么是活跃时间（Active time spent）？**
 
-- **Verified**：数字签名证实了这个名称，或者访问者的网络地址属于为这个 agent 或机器人公布的地址范围。
-- **Likely**：这个名称是软件自己报出的，或者 AgentCake 认出了它留下的痕迹，例如 Claude in Chrome 的 Stop（停止）按钮。
+每个会话中，你的网站在浏览器里可见的平均时间。后台标签页和最小化的窗口不算，多个标签页重叠的时间只算一次。
 
-AgentCake 无法确定 agent 的名称时，标签会标明从证据中看出的情况，例如 **Unnamed · Automated browser**、**Unnamed · Cloud browser** 或 **Unnamed · Browser extension**。
+**在哪里可以看到 Script bot 流量？**
 
-</details>
+你可以在仪表板的总体指标、Script bot 卡片和 Session replay 中找到 Script bot 流量。
 
-<details>
-<summary>Human 访问者和 Agent 访问者怎么算？</summary>
+图表、表格和 Path funnel 不包括 Script bot。不运行我们的页面脚本的爬虫不会被记录。
 
-在所选时间范围内，有 Agent 会话（包括 Human + agent）的访问者，算一个 Agent 访问者；有 Human 会话的访问者，算一个 Human 访问者。同一个访问者可能两边都算。
+**AgentCake 使用哪个时区？**
 
-</details>
-
-<details>
-<summary>Human 和 Agent 的页面浏览怎么算？</summary>
-
-每次页面浏览都按所在会话的分类来算：在 Human + agent 会话里，真人浏览的页面也算作 Agent 页面浏览。想知道每个页面上是谁在操作，请在 **Session replay** 里查看 **Pages visited** 里的 **Main actor**。
-
-</details>
-
-<details>
-<summary>什么是活跃时间？</summary>
-
-活跃时间（Active time spent）是一次会话中，你网站的页面在浏览器里显示的时间。页面在后台标签页里或窗口被最小化时不算；两个标签页同时显示时，这段时间只算一次。仪表板显示的是平均每个会话的活跃时间。
-
-</details>
-
-<details>
-<summary>Script bot 会话算在哪里？</summary>
-
-想查看 Script bot 会话，请在 **Session replay** 里选择 **All** 或 **Script bot**。仪表板上的五张总览卡片包括它们，每项指标也有自己的 Script bot 卡片。图表、表格和 Path funnel 都不包括它们。不运行页面脚本的爬虫（例如 OpenAI 的 GPTBot）不会被记录。
-
-</details>
-
-<details>
-<summary>日期用的是哪个时区？</summary>
-
-使用 **Settings** 里 **Time zone** 设置的时区。默认情况下，这是 AgentCake 所在电脑或服务器的时区，服务器上常常是 UTC。
-
-</details>
+Settings 中选择的时区。默认情况下，使用你的服务器或电脑的时区。

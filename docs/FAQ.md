@@ -68,9 +68,9 @@ site marks private doesn't count. Leaving a tab open isn't activity, but a page 
 Each subdomain of your site, such as shop.example.com, keeps its own sessions. AgentCake classifies each tab on its own
 and gives the session one classification. If it found an agent in any tab, it's an Agent session. It's Human + agent
 when AgentCake also found a human, in the agent's tab or in another tab. A tab with limited evidence (see the next
-answer) doesn't count as finding a human. For the full rule, see
-[the README](../README.md#faq). The
-session's replay follows the visitor from tab to tab, and its timeline shows the whole visit as one bar.
+answer) doesn't count as finding a human. It's a Script bot session only when every tab is a Script bot, and a Human
+session otherwise. The session's replay follows the visitor from tab to tab, and its timeline shows the whole visit as
+one bar.
 
 ## What do Human, Agent, and Script bot mean?
 

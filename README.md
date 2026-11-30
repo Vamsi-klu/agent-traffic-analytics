@@ -204,102 +204,49 @@ Those developers don't endorse or sponsor AgentCake. All trademarks belong to th
 
 ## FAQ
 
-<details>
-<summary>What is a session?</summary>
+**What is a session?**
 
-A session is one browser's visit to your site, across all of its tabs. It ends once no tab has had activity for more
-than 30 minutes, or once it's more than 24 hours old. Activity includes clicking, scrolling, typing and opening a page,
-but not typing in a password field or another private field.
+When a human or agent visits your website, AgentCake starts a session and assigns it a unique session ID. The session ends after 30 minutes without activity in any tab, or when it reaches the 24-hour limit.
 
-</details>
+**What do Human, Agent and Script bot mean?**
 
-<details>
-<summary>What do Human, Agent and Script bot mean?</summary>
+- **Human:** Human activity or a session with limited evidence.
+- **Agent only:** Agent activity with no human activity detected.
+- **Human + agent:** Both human and agent activity detected.
+- **Script bot:** A known bot that runs our page script.
 
-- **Human**: AgentCake judged that only a human used your site. Sessions it can't classify also count as Human, with
-  the **Limited evidence** tag.
-- **Agent**: AgentCake found signs of software that can use a browser by itself, such as Claude in Chrome or
-  Playwright. The signs can be any of the four kinds of evidence under [How it decides](#how-it-decides). **Agent
-  only** means that it found no human taking part, and **Human + agent** that it found a human too.
-- **Script bot**: A program ran the page script and identified itself as a bot on AgentCake's list, such as a search
-  engine.
+**What does Limited evidence mean?**
 
-</details>
+There isn't enough evidence to determine whether the visitor is a human or an agent. These sessions are counted as Human.
 
-<details>
-<summary>What does limited evidence mean?</summary>
+Behavioral analysis is currently skipped on mobile and tablet browsers.
 
-AgentCake found no clear sign of an agent or a bot, but couldn't confirm a human either. For example, each tab had fewer
-than 3 actions on a computer, or some signs pointed to a human and others to an agent. Such a session counts as Human,
-with the **Limited evidence** tag.
+**What do Verified, Likely and Unnamed mean?**
 
-When the browser reports a phone or tablet, AgentCake skips its behavior check, so an agent that drives a real phone
-without leaving traces can count as Human.
+- **Verified:** The agent or bot's identity is confirmed through a digital signature or published IP ranges.
+- **Likely:** The name is self-reported or identified through known traces.
+- **Unnamed:** An agent is detected, but we don't know which agent it is.
 
-</details>
+**How are visitors counted?**
 
-<details>
-<summary>How does AgentCake classify a session with several tabs?</summary>
+If a session involves agent activity, including Human + agent sessions, the visitor is counted as an Agent visitor. If a session has no agent involvement, the visitor is counted as a Human visitor.
 
-AgentCake classifies each tab, then the session: Agent if it found an agent in any tab, Human + agent if it also found
-a human, Script bot only if every tab is a Script bot, and Human otherwise.
+Visitors are counted once per category within the selected date range.
 
-</details>
+**How are page views counted?**
 
-<details>
-<summary>What do Verified, Likely and Unnamed mean?</summary>
+If a session involves agent activity, including Human + agent sessions, all page views count as Agent page views. If the session is a Human session, all page views count as Human page views.
 
-**Verified** and **Likely** show how sure AgentCake is of a name.
+**What is active time spent?**
 
-- **Verified**: A digital signature confirms the name, or the visitor's network address is among those published for
-  that agent or bot.
-- **Likely**: The software reported this name itself, or left traces that AgentCake recognized, such as the Stop
-  button of Claude in Chrome.
+The average time your website is visible in the browser per session. Background tabs and minimized windows don't count, and overlapping time across tabs is counted only once.
 
-When AgentCake can't name an agent, the label says what the evidence shows, such as **Unnamed · Automated browser**,
-**Unnamed · Cloud browser** or **Unnamed · Browser extension**.
+**Where can I see Script bot traffic?**
 
-</details>
+You can find Script bot traffic in the dashboard's overall metrics, Script bot cards and Session replay.
 
-<details>
-<summary>How are Human and Agent visitors counted?</summary>
+Charts, tables and the Path funnel exclude Script bots. Crawlers that don't run our page script are not recorded.
 
-In the selected date range, a visitor with an Agent session, Human + agent included, counts once as an Agent visitor.
-One with a Human session counts once as a Human visitor. A visitor can count as both.
+**Which time zone does AgentCake use?**
 
-</details>
-
-<details>
-<summary>How are Human and Agent page views counted?</summary>
-
-Every page view counts under its session's classification: in a Human + agent session, the human's page views count as
-Agent page views too. To see who acted on each page, look at **Main actor** under **Pages visited** in
-**Session replay**.
-
-</details>
-
-<details>
-<summary>What is active time spent?</summary>
-
-Active time spent is the time a page of your site was showing in the browser during a session. Background tabs and
-minimized windows don't count, and time when two tabs are showing at the same time counts once. The dashboard shows
-the average per session.
-
-</details>
-
-<details>
-<summary>Where do Script bot sessions go?</summary>
-
-To see them, choose **All** or **Script bot** in **Session replay**. The dashboard's five overall cards include them,
-and each of these metrics also has a Script bot card. The charts, the tables and the Path funnel leave them out.
-Crawlers that don't run the page script, such as OpenAI's GPTBot, aren't recorded.
-
-</details>
-
-<details>
-<summary>Which time zone are dates in?</summary>
-
-The one under **Time zone** in **Settings**. By default, that's the time zone of the computer or server AgentCake runs
-on, often UTC on a server.
-
-</details>
+The time zone selected in Settings. By default, it uses your server or computer's time zone.
