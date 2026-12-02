@@ -117,7 +117,7 @@ def _lent_worker(workers, rule):
 
 def _says_so(env):
     pointers = env.get("anyPointer") if isinstance(env.get("anyPointer"), list) else []
-    return bool(_object(env.get("uaData")).get("mobile")) or (COARSE in pointers and FINE not in pointers)
+    return _object(env.get("uaData")).get("mobile") is True or (COARSE in pointers and FINE not in pointers)
 
 
 def _failed(env, auto, rule, session):

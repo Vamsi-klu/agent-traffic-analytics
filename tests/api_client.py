@@ -23,6 +23,14 @@ Answer = namedtuple("Answer", "status body headers")
 _SCHEMAS = []
 
 
+def strict_json(text):
+    """text as JSON, refusing the bare Infinity, -Infinity and NaN that Python's json takes and a browser's JSON.parse
+    refuses."""
+    def refused(name):
+        raise ValueError(f"{name} is no JSON value")
+    return json.loads(text, parse_constant=refused)
+
+
 def contract_problems(value, name):
     if not _SCHEMAS:
         _SCHEMAS.append(json_schema.load_schemas())
@@ -54,5 +62,5 @@ class Client:
                  for name, value in query.items() if value is not None}
         answer = view(Request(url.path, query, message, body))
         text = answer.body.decode() if isinstance(answer.body, bytes) else answer.body
-        return Answer(answer.status, json.loads(text) if answer.ctype.startswith("application/json") else text,
+        return Answer(answer.status, strict_json(text) if answer.ctype.startswith("application/json") else text,
                       answer.headers)

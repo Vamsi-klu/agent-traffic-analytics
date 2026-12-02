@@ -11,9 +11,10 @@ hashed, never kept (no other forwarding header is ever read). collect_store.py k
 batch's key, so a batch sent twice is stored once; the visit; the server-half token; each record in its stream with
 its page view, within the limits (settings max_events_per_post, max_events_per_session; field caps in
 data/sizes.json). A request that carries Web Bot Auth headers is checked here, where the whole request is at hand
-(webbotauth.SessionVerifier: the first signed request of a session, once; a signature that does not verify with the
-request's Host is tried with the site's other names, which a front door that replaces Host leaves out), and the
-result is kept with the request's facts for the verdict (evidence.py). Sessions older than the retention are pruned.
+(webbotauth.SessionVerifier: the first signed request of a session, once, the session session_split.py routes the
+batch to, so that one cut from a tab after 30 idle minutes is checked on its own; a signature that does not verify
+with the request's Host is tried with the site's other names, which a front door that replaces Host leaves out), and
+the result is kept with the request's facts for the verdict (evidence.py). Sessions older than the retention are pruned.
 Only after the transaction is committed does judging.on_data decide whether to judge the session now (schedule.py:
 every batch on this computer, at most every public_judge_interval_ms on the public listener; the maintenance round
 and an opened page do the rest).
@@ -64,6 +65,9 @@ def collect(request, public):
         con = store.db()
         try:
             batch = session_split.route(con, batch)
+            checked = _web_bot_auth(request, batch.session, c, public)  # the session the batch belongs to (route)
+            if checked:
+                visit.facts[evidence.WEB_BOT_AUTH] = checked
             before = judging.state(con, batch.session)
             kept = collect_store.record(con, batch, visit, now, c)
             store.prune(con, c.get("retention_days", 0))
@@ -91,9 +95,6 @@ def _visit(request, batch, c, public):
     origin = site_origin.classify(headers, batch.url, c, public)
     net, address = netfacts.net_facts(headers, c) if public else (None, None)
     facts = netfacts.request_facts(headers, origin, net is not None, netfacts.look_up(address))
-    checked = _web_bot_auth(request, batch.session, c, public)
-    if checked:
-        facts[evidence.WEB_BOT_AUTH] = checked
     return collect_store.Visit(origin=origin, sec_fetch=sec_fetch, net=net, address=address, public=public, facts=facts)
 
 

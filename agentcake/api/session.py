@@ -132,16 +132,18 @@ def seen(con, session_id, own, epoch, length, end):
     handoffs = judged if judged is not None else behavior_timeline.handoffs(
         [{"who": who, "start": t_start, "end": t_end} for t_start, t_end, who in runs])
     whole = None if turns == HUMAN_AGENT else verdict  # a Human + agent session's input outside every segment is unsure
-    routes, opens = pages.signals(con, session_id)
+    routes, opens, resumed = pages.signals(con, session_id)
     views = pages.views(con, session_id, routes)
     found = actions.recorded(con, session_id, runs, whole, views, opens)
     agent_acted = _agent_took_part(found, judged)
     visit = pages.Visit(views, found, epoch)
-    layers = reasons.layers(layers_json, reasons_json, epoch, turns == HUMAN_AGENT, verdict)
+    # the behavior layer reads Human + agent when the timeline has hand-offs; a Human + agent session without one (an
+    # agent named by its browser, a human acting) shows what its behavior layer saw
+    layers = reasons.layers(layers_json, reasons_json, epoch, turns == HUMAN_AGENT and bool(handoffs), verdict)
     who = own["agent"] or visits.who_of(verdict, detail_json)  # a name, else what the evidence shows (its parts)
     story = Story(epoch, runs if verdict != BOT else [], who, layers, judged, found)
     why = _behavior_why(layers_json)
-    page_views = len(visit.pages)
+    page_views = _page_loads(con, session_id, opens, views, resumed)
     return Seen(
         title=title(verdict, turns, verdict_class, who, runs, evidence, judged, why=why,
                     agent_acted=agent_acted),
@@ -154,6 +156,18 @@ def seen(con, session_id, own, epoch, length, end):
         replay=replay.info(con, session_id, epoch, freed, dropped, load_cfg()),
         server=server_half.table(con, session_id, net, epoch, page_views), why=why, page_views=page_views,
         agent_acted=agent_acted, judged=judged)
+
+
+def _page_loads(con, session_id, opens, views, resumed):
+    """The page loads a server could sign in one tab session: its page views with a page record, a first batch (cake.js
+    numbers a page view's batches from its load, across sessions: seq 0 is sent in the session that loaded it) or a
+    signed server half here, a page record the session did not keep too; without any of these, its page views but the
+    ones it began on while they were open already, or one when nothing says (an older recording). A single-page app's
+    routes make no page request, so the Server half table counts them nowhere."""
+    loaded = {view for _, view in opens if view is not None} | server_half.signed(con, session_id)
+    loaded |= {pv for (pv,) in con.execute("SELECT pv FROM batches WHERE session_id=? AND seq=0", (session_id,))}
+    rest = [view for view in views if view is not None and view not in resumed]
+    return len(loaded) or len(rest) or (0 if resumed else 1)
 
 
 def title(verdict, turns, verdict_class, agent, runs, evidence=None, handoffs=None, why=None, agent_acted=True,

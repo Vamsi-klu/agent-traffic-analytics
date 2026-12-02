@@ -17,7 +17,9 @@ PARAMS = segment.load_params()["segments"]
 
 
 def ev(t, ty, **fields):
-    return {"t": float(t), "ty": ty, **fields}
+    """An event; a pointer move at a place unless one is given (a move without a place is none: segment.actions)."""
+    place = {"cx": 0, "cy": 0} if ty in segment.MOVE_TYPES else {}
+    return {"t": float(t), "ty": ty, **place, **fields}
 
 
 def shape(segs):

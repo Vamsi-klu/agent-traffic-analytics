@@ -28,7 +28,9 @@
   "families": {
     "phone_or_tablet": {"kinds": ["spoofing"], "rules": ["env.auto.cdp-runtime-leak"]},
     "software_or_chromium": {"kinds": [], "rules": ["env.auto.cdp-runtime-leak"]},
-    "injected_pointer": {"kinds": ["cloud_host"], "rules": ["env.auto.cdp-runtime-leak", "env.auto.cdp-binding-globals", "env.auto.chromium-only-brand", "env.auto.plugins-empty", "env.ext.closed-shadow-host", "env.auto.legacy-automation-globals"]}
+    "injected_pointer": {"kinds": ["cloud_host"], "rules": ["env.auto.cdp-runtime-leak", "env.auto.cdp-binding-globals", "env.auto.chromium-only-brand", "env.auto.plugins-empty", "env.ext.closed-shadow-host", "env.auto.legacy-automation-globals"]},
+    "ua_switcher": {"kinds": [], "rules": []},
+    "fingerprint_spoofer": {"kinds": [], "rules": []}
   },
   "overruling_kinds": ["automation", "spoofing"],
   "signature_proxy_components": ["@path", "@target-uri", "@scheme", "@request-target", "@query", "@query-param"],

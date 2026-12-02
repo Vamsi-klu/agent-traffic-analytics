@@ -9,7 +9,7 @@ import os, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from agentcake.detect.predicate import PredicateError, check, validate  # noqa: E402
+from agentcake.detect.predicate import PredicateError, check, paths, validate  # noqa: E402
 
 
 class PredicateTest(unittest.TestCase):
@@ -75,6 +75,15 @@ class PredicateTest(unittest.TestCase):
                 validate(node, "rule.x")
             self.assertIn("rule.x", str(caught.exception))
         validate({"some": "items", "where": {"all": [{"path": "tag", "eq": "DIV"}, {"not": {"exists": True}}]}}, "ok")
+
+    def test_paths_lists_what_a_predicate_reads(self):
+        node = {"all": [{"path": "nav.headers.sec-fetch-site", "eq": "none"},
+                        {"not": {"path": "auto.x", "eq": 1}},
+                        {"at_least": 1, "of": [{"path": "env.a", "gt": 1, "divide_by": "env.b"}]},
+                        {"some": "dom_add", "where": {"any": [{"path": "tag", "eq": "DIV"}, {"exists": True}]}},
+                        {"path": "nav.headers.sec-fetch-site", "eq": "cross-site"}]}
+        self.assertEqual(paths(node), ["nav.headers.sec-fetch-site", "auto.x", "env.a", "env.b", "dom_add",
+                                       "dom_add.tag"])
 
 
 if __name__ == "__main__":

@@ -41,11 +41,12 @@
     "min_input_events": 20
   },
   "recorded": {
-    "_about": "The recorder's agent and hand-off recordings (the recordings' list), by the label of who operated them, as decided on 2026-11-13 (thresholds A2 to A5 as written, no threshold value changed). a2_labels: threshold A2's Claude in Chrome, from its side panel or driven by Claude Code: the data set `recorded`, which the gate judges. Every other agent label is a data set of its own, `recorded/<label>`, printed and never judged (the local AI browsers have their own expectations). Hand-offs are `recorded_handoffs`, judged for A3 to A5 beside the splices. mode_cohorts: the labels the report's cohort table counts on their own, per task (a truth line's mode, act or read) and answer, with the list name an agent should get when it has one; a clean recording's label (the clean recordings' list) counts there too, its answer human. The table only reports: every session stays in every pool.",
+    "_about": "The recorder's agent and hand-off recordings (the recordings' list), by the label of who operated them, as decided on 2026-11-13 (thresholds A2 to A5 as written, no threshold value changed). a2_labels: threshold A2's Claude in Chrome, from its side panel or driven by Claude Code: the data set `recorded`, which the gate judges. Every other agent label is a data set of its own, `recorded/<label>`, printed and never judged (the local AI browsers have their own expectations). Hand-offs are `recorded_handoffs`, judged for A3 to A5 beside the splices. mode_cohorts: the labels the report's cohort table counts on their own, per task (a truth line's mode, act or read) and answer, with the list name an agent should get when it has one; a clean recording's label (the clean recordings' list) counts there too, its answer human, and so does a CAKE_HOME session's group (--truth-goal, grok-bot's Grok Bot visits). The table only reports: every session stays in every pool.",
     "a2_labels": ["cic-panel", "cic-mcp"],
     "mode_cohorts": {
       "agy": {"truth": ["agent", "mixed"], "name": "antigravity-browser"},
-      "agy-human": {"truth": ["human"]}
+      "agy-human": {"truth": ["human"]},
+      "grok-bot": {"truth": ["agent", "mixed"], "name": "grok-bot"}
     }
   },
   "scoreboard": {

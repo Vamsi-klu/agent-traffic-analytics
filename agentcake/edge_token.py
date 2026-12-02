@@ -280,10 +280,13 @@ def _keep(con, secret, token_id, payload, came, now_ms):
     cap, cut = sizes()["max_chars"], EDGE["cut"]
     network = payload.pop("ik", None)
     mine = network_key(secret, came.address, payload["t"]) if came.address else None
+    body = json.dumps(payload)
+    if len(body) > cap["token_body"]:  # cut short it would be no JSON: a payload longer than the cap is kept as none
+        body = "{}"
     con.execute("""INSERT INTO srv(id, session_id, recv_ms, page_ms, path, body, net_match, pv, ua_match, lang_match)
                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
                 (token_id, came.session, now_ms, payload["t"], str(payload.get("p"))[:cap["token_path"]],
-                 json.dumps(payload)[:cap["token_body"]], _same(network, mine), came.page_view,
+                 body, _same(network, mine), came.page_view,
                  _same(payload.get("ua"), _as_cut(came.user_agent, cut["user_agent"])),
                  _same(payload.get("al"), _as_cut(came.language, cut["accept_language"]))))
 

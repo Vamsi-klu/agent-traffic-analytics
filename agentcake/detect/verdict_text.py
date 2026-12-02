@@ -5,7 +5,8 @@ from agentcake/data/judging.en.json; both ship with the release and are read onc
 facts it was given, and is put into words each time it is shown (words()): a session judged before the wording
 changed reads in today's words (the words are display, the facts are what is kept). Its words are two: text, a
 sentence that says what it means, and detail, what was seen (the technical evidence), None when it has none. An
-environment rule's hit is worded by the rule (its title and detail in env_rules.json), a Web Bot Auth result by
+environment rule's hit is worded by the rule (its title and detail in env_rules.json; a detail's {found} says the
+names the hit held with, such as the automation globals a page had), a Web Bot Auth result by
 webbotauth.json, an agent product's indicator by agent_markers.json. A reason kept before facts were kept gets its
 facts back from its own text (reasons_past.py), else keeps the text it was given.
 
@@ -49,11 +50,12 @@ source is where the evidence was read: "page" (cake.js in the visitor's page), "
 endpoint, which also sees the visitor's address) or "server" (the site's server half), or None for a conclusion.
 tone is how the interface marks a reason: "agent", "human" or "none" (a fact for neither).
 """
+import math
 import string
 from collections import namedtuple
 
 from agentcake import datafiles
-from agentcake.detect import env_rules, markers, webbotauth
+from agentcake.detect import env_rules, markers, predicate, webbotauth
 from agentcake.units import MS_PER_S, S_PER_MIN
 from agentcake.wording import product
 
@@ -71,6 +73,7 @@ MOMENTS = {"behavior.handoff": ("at",), "behavior.indicator": ("from_ms", "to_ms
 SECONDS_FACTS = frozenset({"at"})  # moment facts kept in whole seconds from the visit's start (the others in ms)
 INFRASTRUCTURE = "infrastructure"  # attribute.py's category of an operator's published agent range
 LabelParts = namedtuple("LabelParts", "name operator form")  # what agent_label joins
+FOUND = "{found}"  # in an environment rule's detail: the names its hit held with (_env_detail)
 
 
 def reasons():
@@ -125,13 +128,24 @@ def _fill(template, facts):
     return template.format_map(_Facts({PRODUCT_FACT: product()["name"], **known}))
 
 
+def _copied(value):
+    """_plain(value), or None for one nested deeper than Python's recursion reaches (an upload may hold any JSON)."""
+    try:
+        return _plain(value)
+    except RecursionError:
+        return None
+
+
 def _plain(value):
-    """A fact as JSON keeps it: tuples and lists as lists, dicts with str keys, numbers, text, true/false, null."""
+    """A fact as JSON keeps it: tuples and lists as lists, dicts with str keys, numbers, text, true/false, null; a
+    number JSON cannot hold (NaN, infinite: a recorded value an upload may carry) as null."""
     if isinstance(value, dict):
         return {str(key): _plain(inner) for key, inner in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
         items = [_plain(inner) for inner in value]
         return sorted(items, key=str) if isinstance(value, (set, frozenset)) else items
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     return str(value)
@@ -140,8 +154,8 @@ def _plain(value):
 def reason(reason_id, source=None, value=None, **facts):
     """One reason of a verdict with its facts and their words; raises KeyError for an id reasons.json lacks."""
     entry = reasons()["reasons"][reason_id]
-    kept = {"id": reason_id, "layer": entry["layer"], "source": source, "value": value, "grade": entry["grade"],
-            "tone": entry["tone"], "facts": _plain(facts)}
+    kept = {"id": reason_id, "layer": entry["layer"], "source": source, "value": _copied(value),
+            "grade": entry["grade"], "tone": entry["tone"], "facts": _copied(facts)}
     kept["text"], kept["detail"] = words(kept)
     return kept
 
@@ -149,9 +163,10 @@ def reason(reason_id, source=None, value=None, **facts):
 def env_reason(hit, table=None):
     """The reason an environment rule's hit gives: the rule's id and words, read from the half that holds it."""
     rule = (table or env_rules.load_rules()).rule(hit.rule)
-    out = {"id": hit.rule, "layer": ENV_LAYER, "source": hit.half, "value": hit.value, "grade": hit.grade,
+    value = _copied(hit.value)
+    out = {"id": hit.rule, "layer": ENV_LAYER, "source": hit.half, "value": value, "grade": hit.grade,
            "tone": NO_TONE if hit.strength == WEAK else AGENT_TONE, "strength": hit.strength, "facts": {},
-           "text": rule.title, "detail": rule.detail}
+           "text": rule.title, "detail": _env_detail(rule, value)}
     if hit.pages is not None:
         out["pages"] = list(hit.pages)
     return out
@@ -167,7 +182,7 @@ def words(kept, origin=None):
     entry = reasons()["reasons"].get(reason_id)
     if entry is None:
         rule = _env_rule(reason_id)
-        return (rule.title, rule.detail) if rule else (kept.get("text"), kept.get("detail"))
+        return (rule.title, _env_detail(rule, kept.get("value"))) if rule else (kept.get("text"), kept.get("detail"))
     facts = kept.get("facts")
     if facts is None:
         from agentcake.detect import reasons_past  # it reads this module's tables: imported when first needed
@@ -194,6 +209,18 @@ def _moments(reason_id, value, facts, origin):
         elif name in SECONDS_FACTS and isinstance(facts.get(name), (int, float)):
             out[name] = facts[name] * MS_PER_S
     return out
+
+
+def _env_detail(rule, value):
+    """An environment rule's detail, with {found} (FOUND) said as the names its hit held with: the items of its value
+    that the rule accepts now (a rule that reads a list item by item, "some"; a reason kept before may hold others,
+    such as a site's own variable an older rule accepted); None, no detail, when no item is one."""
+    if not rule.detail or FOUND not in rule.detail:
+        return rule.detail
+    where = rule.match.get("where") if "some" in rule.match else None
+    names = [item for item in value if isinstance(item, str) and item and where is not None
+             and predicate.check(where, item).state] if isinstance(value, list) else []
+    return rule.detail.replace(FOUND, _joined(names)) if names else None
 
 
 def _env_rule(rule_id):

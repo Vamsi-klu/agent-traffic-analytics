@@ -216,7 +216,7 @@ class SessionVerifier:
         result = verify_request(request, self.directory, now_s, self.settings)
         if result.outcome == INVALID:
             result = self._other_names(request, authorities, now_s) or result
-        if result.outcome != NONE:
+        if result.outcome not in (NONE, DECLARED):  # a request without a signature (or only a claim) is not remembered
             with self._lock:
                 self._results[session_id] = result
                 while len(self._results) > self.settings.session_cache_size:
@@ -247,7 +247,8 @@ def _check(request, label, member, values, agents, directory, now_s, settings):
         return SignatureCheck(label, CODES[code], code, signer, keyid, via, claimed, facts)
 
     if "alg" in params and params["alg"] not in settings.algorithms:
-        return result("unsupported-algorithm", alg=params["alg"])
+        alg = params["alg"]  # a decimal or a byte sequence is kept as its field text: no JSON number or text holds it
+        return result("unsupported-algorithm", alg=alg if isinstance(alg, (str, int)) else sfv.serialize(sfv.Item(alg, {})))
     missing = [name for name in settings.required_parameters if not _has_type(params, name)]
     if not any(_is_component(item, name) and not item.params
                for item in member.items for name in settings.required_components_any):

@@ -23,11 +23,28 @@ from agentcake.datafiles import load
 # A character an address cannot follow and still stand alone: /cake/cake.js inside https://stats.example.com/cake/cake.js
 # is the end of another address, not the same-site path.
 WITHIN_ADDRESS = r"\w.:/@-"
+# What ends the stretch of text an address is written in (whitespace, quotes, a tag's or a template's braces: an
+# attribute's value, a string in code, after <?php … ?> or {{ … }}; not ";", "[" or "(", which a query may hold:
+# "&amp;", "a[0]="), and what in that stretch before it makes it part of another address: a query, a fragment or
+# another scheme (loader.js?next=https://shop.example/cake/cake.js loads loader.js).
+WRITTEN_IN_ENDS = " \t\r\n\f\v'\"`<>{}"
+INSIDE_ANOTHER = ("?", "#", "&", "://")
 
 
 def loads_from(text, address):
-    """Whether text names address as a whole: not as the end of a longer address, nor as the start of a longer name."""
-    return re.search(f"(?<![{WITHIN_ADDRESS}])" + re.escape(address) + r"(?![\w-])", text) is not None
+    """Whether text names address as a whole: not as the end of a longer address, nor as the start of a longer name,
+    nor inside another address's query or fragment; its scheme and host in any ASCII case, as browsers read them
+    (not Unicode's: a long s or a dotless i makes another host)."""
+    scheme, sep, rest = address.partition("://")
+    host, slash, path = rest.partition("/") if sep else ("", "", address)
+    written = (f"(?ai:{re.escape(scheme + sep + host)})" if sep else "") + re.escape(slash + path)
+    for found in re.finditer(f"(?<![{WITHIN_ADDRESS}])" + written + r"(?![\w-])", text):
+        start = found.start()
+        while start and text[start - 1] not in WRITTEN_IN_ENDS:
+            start -= 1
+        if not any(mark in text[start:found.start()] for mark in INSIDE_ANOTHER):
+            return True
+    return False
 
 
 def header_field(head, field):

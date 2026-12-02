@@ -2,7 +2,7 @@
 
     view(handler)                 wraps a view: refuses a request from anywhere but this computer's own pages, and
                                   answers a Refused raised by a check
-    ok(value)                     200, value as JSON
+    ok(value)                     200, value as JSON a browser reads (a number JSON cannot hold as null)
     error(status, entry, **values) {"error": <api.en.json errors[entry]>} (web/src/data/schema/error.schema.json)
     error_text(status, message)   the same with a sentence from elsewhere (copy.en.json, an exception's own words)
     local_only(request)           raises Refused (403) unless the request comes from this computer's own pages
@@ -19,6 +19,7 @@ SSH). A program on this computer, such as `agentcake delete`, sends no Origin. T
 cross-origin requests only for collect (server.py), so another site cannot read these answers either.
 """
 import json
+import math
 from http import HTTPStatus
 from urllib.parse import urlsplit
 
@@ -47,7 +48,36 @@ def numbers():
 
 
 def ok(value):
-    return Response(HTTPStatus.OK, json.dumps(value, ensure_ascii=False), JSON)
+    return Response(HTTPStatus.OK, _json(value), JSON)
+
+
+def _json(value):
+    """value as JSON text that a browser's JSON.parse reads: a number JSON cannot hold (a stored record's 1e400, which
+    Python's json reads as infinity, from a client other than cake.js) goes out as null, as JSON.stringify writes it."""
+    try:
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+    except ValueError:
+        json.dumps(value, ensure_ascii=False)  # a value that holds itself raises here again; only such numbers have a way
+        return json.dumps(_finite(value), ensure_ascii=False, allow_nan=False)
+
+
+def _finite(value):
+    """A copy of value with None for each number JSON cannot hold, walked without recursion: a stored record can nest
+    as deep as Python's json reads it, deeper than Python's own recursion limit."""
+    root = [value]
+    pending = [(root, 0)]
+    while pending:
+        holder, key = pending.pop()
+        item = holder[key]
+        if isinstance(item, float) and not math.isfinite(item):
+            holder[key] = None
+        elif isinstance(item, dict):
+            holder[key] = dict(item)
+            pending.extend((holder[key], name) for name in item)
+        elif isinstance(item, (list, tuple)):
+            holder[key] = list(item)
+            pending.extend((holder[key], index) for index in range(len(item)))
+    return root[0]
 
 
 def error(status, entry, **values):

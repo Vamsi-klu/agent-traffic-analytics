@@ -21,7 +21,7 @@ GROK = "grok-bot"
 
 
 class GrokRecordings(unittest.TestCase):
-    def test_store_cohorts_are_reported_beside_the_existing_gate(self):
+    def test_stored_visits_are_lines_of_the_cohort_table_and_count_in_the_gate_as_before(self):
         named, thin, handoff, control = (digit * 32 for digit in "1234")
         takeover = T0 + 120 * S
         stretches = [[takeover + S, takeover + S, "agent"], [takeover + 5 * S, takeover + 5 * S, "human"]]
@@ -53,24 +53,22 @@ class GrokRecordings(unittest.TestCase):
             data = json.loads((output / "eval.json").read_text(encoding="utf-8"))
             markdown = (output / "eval.md").read_text(encoding="utf-8")
 
-        self.assertEqual([cell["truth"] for cell in data["grok_bot_cohorts"]], ["agent", "mixed"])
-        agent, mixed = data["grok_bot_cohorts"]
-        self.assertEqual((agent["sessions"], agent["classes"], agent["names"], agent["named_agent_or_mixed"]),
-                         (2, {"agent": 1, "too_little_data": 1}, {GROK: 1}, 1))
-        self.assertEqual((mixed["sessions"], mixed["classes"], mixed["names"]), (1, {"agent": 1}, {GROK: 1}))
-        self.assertEqual(mixed["handoffs"], {"true": 1, "found": 0, "within_limit": 0, "without_truth": 0,
-                                             "without_timeline": 1, "a5_samples": 0, "a5_median_s": None})
-        self.assertIn("## Grok Bot recording cohorts", markdown)
-        self.assertIn("| Agent only | 2 | 1 | 0 | 1 | 1/2 | 1/2 |", markdown)
-        self.assertIn("| 0/1 | 0 | 0 | 1 |", markdown)
+        cells = [cell for cell in data["recorded_cohorts"] if cell["label"] == GROK]
+        self.assertEqual([cell["truth"] for cell in cells], ["agent", "mixed"])
+        agent, mixed = cells
+        self.assertEqual((agent["sessions"], agent["classes"], agent["named_agent_or_mixed"]),
+                         (2, {"agent": 1, "too_little_data": 1}, 1))
+        self.assertEqual((mixed["sessions"], mixed["classes"]), (1, {"agent": 1}))
+        self.assertEqual(mixed["handoffs"], {"true": 1, "within_limit": 0, "a5_samples": 0, "a5_median_s": None})
+        self.assertIn("## Recording cohorts", markdown)
+        self.assertIn("| grok-bot | — | agent | 2 | 1 | 0 | 1 | 1/2 (`grok-bot`) | — | — |", markdown)
+        self.assertIn("| grok-bot | — | mixed | 1 | 1 | 0 | 0 | — | 0/1 | — |", markdown)
 
         a2 = next(entry for entry in data["gate"] if entry["id"] == "A2")
         gated = {row["source"]: row for row in a2["gated"]}
-        reference = next(row for row in a2["reference"] if row["source"] == f"store/{GROK}")
-        self.assertNotIn(f"store/{GROK}", gated)
+        self.assertNotIn(f"store/{GROK}", [row["source"] for row in a2["gated"] + a2["reference"]])
         self.assertEqual((gated["store"]["count"], gated["store"]["n"], gated["store"]["details"]["not_judged"]),
                          (2, 2, 1))
-        self.assertEqual((reference["count"], reference["n"], reference["details"]["not_judged"]), (1, 1, 1))
         self.assertEqual(len(data["takeovers"]["store"]), 1)
         self.assertEqual(data["takeovers"]["store"][0]["true_handoffs"], 1)
 

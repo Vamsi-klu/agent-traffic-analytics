@@ -22,6 +22,7 @@ import json
 
 from agentcake import streams
 from agentcake.detect import rrweb_events
+from agentcake.detect import segment
 from agentcake.detect.segment import INPUT_TYPES
 
 SIGNALS_STREAM = "env"
@@ -42,11 +43,13 @@ def times(raw, rrweb, page_starts):
     """Every moment of recorded activity, oldest first: the page starts, and the visitor's input in raw (cake.js's raw
     records) or, for a recording without them, in rrweb."""
     found = list(page_starts)
-    if raw:
-        found += [record["t"] for record in raw if record.get("ty") in INPUT_TYPES]
+    if raw:  # a type of another shape (the session page reads the stream as stored) is no input, nor a page's own
+        found += [record["t"] for record in segment.visitor_events(raw)  # scripted click, input or change
+                  if isinstance(record.get("ty"), str) and record["ty"] in INPUT_TYPES]
     elif rrweb:
         found += [event["timestamp"] for event in rrweb if event.get("type") == rrweb_events.META]
-        found += [event["t"] for event in rrweb_events.events_from_rrweb(rrweb) if event.get("ty") in INPUT_TYPES]
+        found += [event["t"] for event in segment.visitor_events(rrweb_events.events_from_rrweb(rrweb))
+                  if event.get("ty") in INPUT_TYPES]
     return sorted(found)
 
 

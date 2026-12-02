@@ -133,8 +133,7 @@ def _place_named(con, tab, named, visitor, visit, now_ms):
         return
     if visit.visitor:  # it was in a visit the collector joined: the others of that visit join again without it
         regroup(con, visit.visitor, now_ms)
-    else:
-        _drop_if_empty(con, visit.id)
+    _drop_if_empty(con, visit.id)  # regroup sees no tab with a bs: the visit this one was alone in is no one's
 
 
 def _place_alone(con, tab, visitor, visit, now_ms):

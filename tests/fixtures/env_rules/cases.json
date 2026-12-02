@@ -6,7 +6,7 @@
       "webdriver": false, "webdriver_type": "boolean", "webdriver_getter_native": true, "webdriver_on_proto": true, "webdriver_own_prop": false,
       "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
       "uaData": {"brands": [{"brand": "Not-A.Brand", "version": "99"}, {"brand": "Google Chrome", "version": "157"}, {"brand": "Chromium", "version": "157"}], "platform": "macOS", "mobile": false},
-      "platform": "MacIntel", "languages": ["en-US", "en"], "plugins": 5, "pdfViewerEnabled": true,
+      "platform": "MacIntel", "languages": ["en-US", "en"], "plugins": 5, "pdfViewerEnabled": true, "referringDomain": "",
       "window": {"iw": 1512, "ih": 862, "ow": 1512, "oh": 949},
       "screen": {"w": 1512, "h": 982, "aw": 1512, "ah": 949, "cd": 30}, "dpr": 2,
       "webgl": {"vendor": "Google Inc. (Apple)", "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"},
@@ -43,7 +43,8 @@
     "nav": {"headers": {
       "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
       "sec-ch-ua": "\"Not-A.Brand\";v=\"99\", \"Google Chrome\";v=\"157\", \"Chromium\";v=\"157\"",
-      "accept-language": "en-US,en;q=0.9", "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-user": "?1", "sec-fetch-dest": "document"
+      "accept-language": "en-US,en;q=0.9", "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-user": "?1", "sec-fetch-dest": "document",
+      "sec-purpose": null
     }},
     "ext_probe": {"found": []}
   },
@@ -119,8 +120,9 @@
       "miss": [{}]
     },
     "env.auto.playwright-globals": {
-      "hit": [{"auto": {"globals": {"playwright_globals": ["__pwInitScripts"]}}}],
-      "miss": [{}]
+      "hit": [{"auto": {"globals": {"playwright_globals": ["__pwInitScripts"]}}},
+              {"auto": {"globals": {"playwright_globals": ["playwrightBiography", "__codexPlaywrightInjected"]}}}],
+      "miss": [{}, {"auto": {"globals": {"playwright_globals": ["playwrightBiography"]}}}]
     },
     "env.auto.puppeteer-globals": {
       "hit": [{"auto": {"globals": {"puppeteer_globals": ["__puppeteer_utility_world__"]}}}],
@@ -134,7 +136,9 @@
       "hit": [{"auto": {"globals": {"selenium_cdc": ["cdc_adoQpoasnfa76pfcZLmcfl_Array"]}}},
               {"auto": {"globals": {"botd_props": ["webdriver"]}}},
               {"botd": {"detections": {"detectDocumentAttributes": {"bot": true, "botKind": "selenium"}}}}],
-      "miss": [{}, {"botd": {"detections": {"detectDistinctiveProperties": {"bot": true, "botKind": "phantomjs"}}}}]
+      "miss": [{}, {"botd": {"detections": {"detectDistinctiveProperties": {"bot": true, "botKind": "phantomjs"}}}},
+               {"auto": {"globals": {"selenium_cdc": ["abc_cache_Array", "driverConfig"]}}},
+               {"botd": {"detections": {"detectDistinctiveProperties": {"bot": true, "botKind": "selenium"}}}}]
     },
     "env.auto.legacy-automation-globals": {
       "hit": [{"auto": {"globals": {"botd_props": ["phantomjs"]}}},
@@ -215,9 +219,10 @@
                {"auto": {"hookHits": [{"fn": "querySelector", "utilityScript": false, "pptrFrame": false, "utilityScriptFrame": true}]}}]
     },
     "env.auto.main-world-eval-stack": {
-      "hit": [{"auto": {"hookHits": [{"fn": "querySelector", "pptr": false, "utilityScript": true, "puppeteerEval": false}]}},
-              {"auto": {"hookHits": [{"fn": "querySelector", "pptr": true, "utilityScript": false, "puppeteerEval": false}]}}],
-      "miss": [{}]
+      "hit": [{"auto": {"hookHits": [{"fn": "querySelector", "pptr": false, "utilityScript": true, "puppeteerEval": false, "utilityScriptFrame": true}]}},
+              {"auto": {"hookHits": [{"fn": "querySelector", "pptr": true, "utilityScript": false, "puppeteerEval": false, "pptrFrame": true}]}}],
+      "miss": [{},
+               {"auto": {"hookHits": [{"fn": "querySelector", "pptr": false, "utilityScript": true, "puppeteerEval": false, "pptrFrame": false, "utilityScriptFrame": false}]}}]
     },
     "env.auto.electron": {
       "hit": [{"env": {"userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) SomeApp/1.2.3 Chrome/138.0.7204.251 Electron/37.6.0 Safari/537.36"}},
@@ -465,6 +470,21 @@
     "env.ext.cross-site-landing": {
       "hit": [{"nav": {"headers": {"sec-fetch-site": "cross-site", "sec-fetch-user": null}}}],
       "miss": [{}, {"nav": {"headers": {"sec-fetch-site": "cross-site", "sec-fetch-user": "?1"}}}]
+    },
+    "env.auto.referrer-on-direct-open": {
+      "hit": [{"env": {"referringDomain": "search.example", "maxTouchPoints": 0}, "auto": {"docInterception": {"deliveryType": ""}}}],
+      "miss": [{}, {"env": {"referringDomain": "search.example"}, "nav": {"headers": {"sec-fetch-site": "cross-site"}}},
+               {"env": {"referringDomain": "search.example", "uaData": {"mobile": true}}},
+               {"env": {"referringDomain": "search.example"}, "nav": {"headers": {"sec-fetch-site": "same-origin"}}},
+               {"env": {"referringDomain": "search.example"}, "nav": {"headers": {"sec-purpose": "prefetch"}}},
+               {"env": {"referringDomain": "search.example"}, "auto": {"docInterception": {"deliveryType": "navigational-prefetch"}}},
+               {"env": {"referringDomain": "search.example", "maxTouchPoints": 5}, "auto": {"docInterception": {"deliveryType": ""}}}]
+    },
+    "env.cloud.instinct-computer": {
+      "hit": [{"env": {"platform": "Linux x86_64", "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36", "webgl": {"vendor": "Google Inc. (Google)", "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"}, "uaData": {"brands": [{"brand": "Not:A-Brand", "version": "8"}, {"brand": "Chromium", "version": "156"}, {"brand": "Google Chrome", "version": "156"}], "platform": "Linux", "mobile": false}, "screen": {"w": 1920, "h": 1080, "aw": 1920, "ah": 1048}, "hardwareConcurrency": 4, "deviceMemory": 8}}],
+      "miss": [{}, {"env": {"platform": "Linux x86_64", "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36", "webgl": {"vendor": "Google Inc. (Google)", "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"}, "uaData": {"brands": [{"brand": "Not:A-Brand", "version": "8"}, {"brand": "Chromium", "version": "156"}, {"brand": "Google Chrome", "version": "156"}], "platform": "Linux", "mobile": false}, "screen": {"w": 1920, "h": 1080, "aw": 1920, "ah": 1040}, "hardwareConcurrency": 4, "deviceMemory": 8}},
+               {"env": {"platform": "Linux x86_64", "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36", "webgl": {"vendor": "Google Inc. (Google)", "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"}, "uaData": {"brands": [{"brand": "Not:A-Brand", "version": "8"}, {"brand": "Chromium", "version": "156"}, {"brand": "Google Chrome", "version": "156"}], "platform": "Linux", "mobile": false}, "screen": {"w": 1920, "h": 1080, "aw": 1920, "ah": 1048}, "hardwareConcurrency": 6, "deviceMemory": 16}},
+               {"env": {"platform": "Linux x86_64", "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36", "webgl": {"vendor": "Google Inc. (Google)", "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"}, "uaData": {"brands": [{"brand": "Not:A-Brand", "version": "8"}, {"brand": "Chromium", "version": "156"}, {"brand": "Google Chrome", "version": "156"}], "platform": "Linux", "mobile": false}, "screen": {"w": 1920, "h": 1200, "aw": 1920, "ah": 1159}, "hardwareConcurrency": 4, "deviceMemory": 8}}]
     },
     "env.ext.background-new-tab": {
       "hit": [{"env": {"visibilityState": "hidden", "hasFocus": false, "window": {"ow": 0, "oh": 0}}}],

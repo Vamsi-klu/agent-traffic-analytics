@@ -3,6 +3,217 @@
 Every release of AgentCake, newest first. Each release's files and their `SHA256SUMS` are on
 [GitHub Releases](https://github.com/tartini-ai/agent-traffic-analytics/releases).
 
+## 0.6.4
+
+Session replay lists every route of a single-page app, and the session list and the session page count them as the
+dashboard does. Instinct's cloud browser gets its name, and two new signs of an agent read how a page was opened and how
+fast the pointer reaches distant click targets. A site that imports its web server's log gets the header checks that a
+site with the server middleware gets. On a server, GPTBot is verified at every address that OpenAI publishes for it.
+The links under Agent sessions on the dashboard keep the date range, and on a path of your own site, `agentcake doctor`
+accepts the page script address that the WordPress plugin writes. A review of the whole classification fixes ways in
+which a person could be classified as an agent, and values that could stop a classification or lose an upload.
+
+### Upgrading from 0.6.3
+
+- To upgrade a server, follow "Upgrading" in [`SERVER.md`](SERVER.md#upgrading). On a computer, give your coding agent
+  the instructions in [`README.md`](README.md) again. It asks you before it stops the running version. Your site key
+  and your data stay the same.
+- `deploy/cake.service`, `deploy/Caddyfile`, `docker-compose.yml`, `Dockerfile` and the database's format are the
+  same as in 0.6.3.
+- After the upgrade, AgentCake classifies the sessions it already has again with the new rules. A session is
+  classified again when you open it, and the others in the background, newest first. A session whose replay was
+  removed to free space keeps its 0.6.3 classification.
+
+### Detection
+
+- On a server, an address in more than one published IP range is now checked against each of them. OpenAI's ranges
+  for OAI-SearchBot and GPTBot share 6 blocks, which hold 768 of the 2,704 addresses that OpenAI publishes for GPTBot.
+  AgentCake 0.6.3 checked only the first range, OAI-SearchBot's, so a visit that called itself GPTBot from these
+  addresses counted as an impersonation, and its session as Agent. It's now a Script bot session of GPTBot, Verified.
+  A session recorded before the upgrade keeps its classification: AgentCake kept only the first range, not the
+  address. Contributed by Vamsi-klu in [#24](https://github.com/tartini-ai/agent-traffic-analytics/pull/24).
+- A page that a program may have opened is now a sign of an agent. The page request says that the browser opened the
+  address itself, as it does for a typed address or a bookmark, but the page reports a referrer, such as a search
+  engine. A click from another site usually says cross-site, and a typed address has no referrer. Pages that a search
+  engine prefetched or prerendered are left out. The sign counts only together with another trace or with agent-like
+  behavior. The rule needs the server middleware on your site, and reads Chrome and other Chromium browsers on
+  computers without a touch screen.
+- Instinct is now named by its cloud computer: Linux, Google Chrome, software graphics, a 1920 x 1080 screen, 4
+  processor cores and 8 GB of memory. The rule only names an agent that other evidence found, as likely. It never
+  decides whether a session is an agent. In 0.6.3, only botscent's two page traces named Instinct, and a recent
+  Instinct session showed neither.
+- An agent that a name-only trace names now counts as its product's kind of agent. The session page explains it as an
+  AI agent's visit, also when the browser shows automation markers. In 0.6.3, the page explained such a session as an
+  automated browser's. Instinct's sessions are labelled Instinct · Cloud browser.
+- On a site that imports its web server's log with `agentcake logs import`, each page request in the log now goes
+  through the header checks that a page the server middleware signs gets. HeadlessChrome in the User-Agent or
+  Sec-CH-UA header is a sign of automation, and a first page opened from another site without a click, tap or key
+  press is a weak sign of an extension. A header that the log format doesn't record counts as unknown, not as
+  missing. When the server middleware signed the same page, its headers count instead of the log's. Contributed by
+  Vamsi-klu in [#25](https://github.com/tartini-ai/agent-traffic-analytics/pull/25).
+- The behavior model now checks how fast the pointer reaches distant click targets. In the recorded Instinct session,
+  the pointer crossed 370 to 1,180 pixels to each click in a tenth to a sixth of a second and clicked as it arrived.
+  People slow down near the target: in public data sets of 5,245 people's sessions, none had most of its long moves
+  that fast. The check is one kind of agent evidence, and a session needs a second kind before it counts as an agent.
+- A person who comes back to a page after 30 minutes, in a tab where an agent worked before, is now classified by what
+  happens in the new session. The new session keeps only what describes the browser, such as its screen and its
+  User-Agent. In 0.6.3, it also took the earlier session's agent traces, such as Claude in Chrome's indicator and the
+  page lookups an agent made. A person who clicked 31 minutes after Claude in Chrome worked on the page was classified
+  as Human + agent, Claude in Chrome, 99%.
+- On a server, AgentCake no longer reads a page's signed data when it was made for another browser than the one that
+  sends the page's uploads. That happens when a shared cache keeps a page with its Server-Timing header and serves it to
+  everyone. In 0.6.3, the visitor took the headers of the request that filled the cache: a Chrome visitor whose cached
+  page Googlebot had fetched was classified as an Agent impersonating Googlebot, 99%.
+- A page that the browser prerendered and never showed no longer counts in the classification: not its User-Agent, its
+  server data, its signature, its uploads or its events. Neither does the request a browser makes to prefetch a page:
+  its User-Agent and its signature claim no longer count. In 0.6.3, either could still give the session its User-Agent,
+  which could make a person an impersonation, and a never-shown page's events reached the behavior model. A prerendered
+  page that the visitor then saw now counts, also when it recorded no input there. 0.6.3 left such a page out.
+- A visit from a phone or a tablet that recorded no environment, such as a page left within its first moment or a visit
+  recorded by cake.js 0.3.4, now goes by the device type its User-Agent gives. In 0.6.3, it went to the desktop behavior
+  model whatever its device, so an iPhone's taps read as a mouse's clicks.
+- The behavior model now reads more of a person's ordinary input as what it is. A double-click counts as two clicks, not
+  three actions. A held key's repeats aren't typing, and a click made with the keyboard has no pointer position.
+  Safari's reports of a resting pointer while the page moves under it aren't movement. Several moves in one millisecond
+  no longer give a move rate of zero, and lifting one of two fingers no longer ends the other finger's touch. On a
+  browser that rounds event times, such as Tor Browser or Firefox with resistFingerprinting, the typing rhythm isn't
+  measured. In 0.6.3, each of these could make a person's input look like an agent's.
+- Clicks, typed input and changes that a page's own scripts make no longer count as the visitor's actions: not in the
+  behavior model, the timeline or the session page's All actions list. The browser marks such events as not from the
+  visitor. In 0.6.3, a page's scripted clicks could make up a session's minimum number of actions, split a person's
+  typing in two, and count as the visitor's actions.
+- Web Bot Auth: a session's first request that names a signature agent without a signature no longer keeps the session's
+  later signed requests from being verified. In 0.6.3, the agent's name then stayed self-reported. A session that begins
+  after 30 idle minutes also no longer takes the result of the session before it.
+- Behavior alone now makes a session an Agent only when the part that looks like an agent's clicked or typed. When that
+  part only scrolled or moved the pointer, the session now counts as Human with the Limited evidence tag, and its
+  reasons say that the agent's run of actions is too short to count. In the data sets AgentCake is tested on, this
+  changes one session: a person's, which 0.6.3 classified as an Agent, 99%, from its scrolls and pointer movement alone.
+- A visitor whose uploads reach AgentCake without the Accept-Language header, but with the browser's other headers, is
+  no longer classified as an Agent from that alone. A proxy between the visitor and AgentCake can remove that header.
+  The session page now lists the missing header as a weak sign, as it already did when the User-Agent was replaced or
+  the Sec-Fetch headers were removed on the way too. chrome-headless-shell, which sends no Accept-Language, is still
+  found by its other traces, such as HeadlessChrome in its User-Agent.
+- With the `hook_dom` setting on, a document lookup whose call stack names an automation tool's script, such as a site's
+  own file named `UtilityScript.js`, now counts only when that frame is Puppeteer's or Playwright's own. In 0.6.3, such
+  a file name alone could make a site's visitors Agents. `hook_dom` is off unless you turn it on.
+- Two traces that one extension makes together now count as one kind of evidence: a User-Agent switcher's two
+  mismatches, and a fingerprint-spoofing extension's traces in the plugin list and the list of file types. Like a single
+  trace, each pair counts only together with another kind of trace or with agent-like behavior. In 0.6.3, either pair
+  could make a short visit an Agent, 90%. A plain Chromium on an Android tablet also no longer gets the trace of a
+  browser whose brands match Chrome for Testing's.
+- When the uploads from a page reach AgentCake with a User-Agent that the page didn't report, an HTTP library's or an
+  automated browser's name that only the uploads give no longer counts, unless another User-Agent names such a tool too.
+  That happens when a site passes the uploads on through its own code, such as a Go program, instead of a reverse proxy.
+  Any other name that only the uploads give counts as before. In 0.6.3, every visitor of such a site was classified as
+  an Agent.
+- Playwright's and Selenium's traces among a page's global variables now count only the variables that these tools add,
+  by name: Playwright's own, the one OpenAI's agents add when they drive Playwright, ChromeDriver's, and the ones that
+  BotD lists for Selenium and WebDriver. The reason for Playwright's trace now names the variables that the page had. In
+  0.6.3, any global variable with Playwright in its name counted, so a site's own variable such as `playwrightBiography`
+  would have made every visitor an Agent named Playwright, and Selenium's variables were matched by their shape. Its
+  reason named `__pwInitScripts` and `__playwright__binding__` whatever the page had.
+- The element that Claude in Chrome adds to a page, a `<div>` without attributes that holds a closed shadow root, now
+  only names Claude in Chrome when another trace or the behavior model finds an agent. It no longer counts as evidence
+  of an agent, because an ordinary element can look the same. In 0.6.3, it counted together with another trace, so a
+  person with DevTools open, which leaves a trace of its own, on a page with such an element was classified as an Agent
+  named Claude in Chrome.
+- The lists that ship with AgentCake were built on 2026-12-02. They name the same agents and bots as 0.6.3's.
+  ChatGPT's key directory has a second key, and the published addresses of iCloud Private Relay, AWS and DigitalOcean
+  changed.
+
+### Fixes
+
+- On the dashboard, Watch replays and each agent's link under Agent sessions now open Session replay with the
+  dashboard's date range, as the links in Deep dive do. In 0.6.3, they always opened the last 7 days, so the list
+  could show other sessions than the dashboard counted, or none. Contributed by Vamsi-klu in
+  [#22](https://github.com/tartini-ai/agent-traffic-analytics/pull/22).
+- With [a path of your own site](SERVER.md#a-path-of-your-own-site-advanced), `agentcake doctor` now accepts a page
+  that loads the page script from your site's full address, such as `https://example.com/cake/cake.js`, with or
+  without `www.`. That's the address the WordPress plugin writes. In 0.6.3, doctor accepted only the path, such as
+  `/cake/cake.js`, so a WordPress site set up this way failed "Page loading cake.js". Contributed by Vamsi-klu in
+  [#23](https://github.com/tartini-ai/agent-traffic-analytics/pull/23).
+- `agentcake doctor`'s check "Page loading cake.js" no longer passes a page that names the page script's address only
+  inside another script's address, such as `/loader.js?next=/cake/cake.js`. The browser loads `/loader.js` there.
+  The check now also reads the scheme and host of the address in any case, as browsers do.
+- Session replay lists every route of a single-page app in Pages visited, from the moment the visitor went there, and
+  the session list and the session page now count them as the dashboard does. In 0.6.3, a route entered and left
+  between two uploads was missing, and the other routes started at the time of an upload. Each click or scroll now
+  counts on the route that was open at that moment, and the replay's address bar shows each route, in every tab.
+  cake.js also notices a route change at its next upload, and times it at the input that showed it. Contributed by
+  Vamsi-klu in [#26](https://github.com/tartini-ai/agent-traffic-analytics/pull/26).
+- On the session page, the Server half table no longer counts a single-page app's routes as pages without the server
+  middleware's signed data. Only a page load brings that data. In 0.6.3, a session with one signed page load and
+  routes that its uploads showed got a note such as "1 of 2 pages don't have signed data". A page that was already
+  open when the session began counts no page load either, such as a tab that a visitor comes back to after 30 minutes.
+  In 0.6.3, a session of two tabs got the same note when its only page load was signed. A session that loaded no
+  page, because the visitor only came back to one, no longer tells you to set up the server middleware.
+- On the session page, the behavior layer of a Human + agent session without a hand-off now shows what it found,
+  such as Human with its percent. That's a session whose agent is named by the browser or a signature, while only a
+  person acts. In 0.6.3, the layer said that a human and an agent took turns.
+- In a session of several tabs, the timeline and the title now show the hand-off back to a person who acts again
+  after an agent acted in another tab. In 0.6.3, they missed it when the person's stretch of activity began before
+  the agent's. A change of hands within one tab is also marked once, where 0.6.3 could mark it twice.
+- A session's page and replay now open when its recording holds a number too large for JSON, or an input whose type
+  isn't text. cake.js never sends either, but another script that sends to AgentCake can. In 0.6.3, such a session
+  didn't open.
+- A session that AgentCake can't classify no longer holds up the others. In 0.6.3, every maintenance round, the
+  dashboard and each opening of its page tried it again, with its error in the log each time. Enough such sessions used
+  up each round, so after an upgrade other sessions kept their old classification. Such a session now keeps its last
+  classification and is tried again only when new data comes or a version with other rules is installed. Its replay is
+  kept, so a later version can still classify it. A session whose replay was removed to free space no longer takes every
+  round's turns either.
+- Values that cake.js never sends no longer stop a classification or lose an upload. Another script that sends to
+  AgentCake can send them, and AgentCake now reads such a value as not recorded. In 0.6.3, about 50 of them could stop
+  the classification of a session, or fail an upload with error 500 and lose its batch, such as a page's referrer that
+  isn't text or a time zone offset too large to store, and a classification could hold a number too large for JSON. The
+  same goes for a list update whose build date isn't a date, which stopped every classification, a Web Bot Auth key
+  directory with one key whose type isn't text, which hid its other keys, and a log line whose request can't be read,
+  which stopped the log import.
+- When you import your web server's log, a line that appears twice in one import now matches one page view. In 0.6.3,
+  the second copy could match another visitor's page view and give it the line's signature. A request path longer than
+  200 characters is now matched in full. In 0.6.3, only its first 200 characters were compared, so it could match
+  another page view close in time.
+- On the session page, the timeline and the layers now show what the classification decided. A Human session with the
+  Limited evidence tag shows no agent stretch and no agent share, and neither does a person's session that an assistive
+  tool explains. Two stretches that begin at the same moment both show, and stretches no longer overlap. The environment
+  layer no longer shows a trace that the classification didn't count as Agent at 90%. Hand-off and indicator moments
+  count from the session's first page, also in a session that began on a page left open for 30 minutes.
+
+### Evaluation
+
+- `agentcake eval`'s table of recording cohorts also counts Grok Bot's visits in a data folder, labelled `grok-bot`
+  in `truth_goal.jsonl`: the visits it made alone and the visits where a person took over, with how many of them were
+  named Grok Bot. Visits with too little data count too. See [`eval/README.md`](eval/README.md#recording-cohorts).
+  Threshold A2 lists recordings labelled `grok-bot` as a reference line. Contributed by Vamsi-klu in
+  [#15](https://github.com/tartini-ai/agent-traffic-analytics/pull/15).
+- For hand-offs, the table now shows how many true hand-offs the timeline marked within A5's limit, and A5's median.
+  It no longer shows the count of hand-offs found at any distance, which could count one marked hand-off several
+  times.
+
+### Documentation
+
+- The README's FAQ is shorter, in English and in Chinese: 9 questions, each folded as before
+  ([#27](https://github.com/tartini-ai/agent-traffic-analytics/pull/27),
+  [#28](https://github.com/tartini-ai/agent-traffic-analytics/pull/28)). [`docs/FAQ.md`](docs/FAQ.md) now gives the
+  whole rule for classifying a session of several tabs, which the README's FAQ no longer has.
+- [`docs/collect-format.md`](docs/collect-format.md) says when cake.js makes a `path` record and which time it
+  gives it, which address a batch has when it's sent for a session that ends, and that `session` is one of a batch's
+  `why` values.
+- With [`INSTALL.md`](INSTALL.md), a coding agent now says in its plan how it will do each task, such as adding a DNS
+  record in the browser where you're signed in or with step-by-step guidance, instead of asking about it before the
+  plan.
+
+### Other changes
+
+- minimatch, which the shadcn CLI uses to add components to the local page's source, is now 11.0.9. The 11.0.4 used
+  before could compile long wildcard patterns in quadratic time (GHSA-cf2h-pxjq-68xw), exhaust memory through its
+  pattern cache (GHSA-hqmv-qgp3-jx75), and make `escape()` match more or less than its input (GHSA-c859-jr93-m5j4).
+  minimatch is used only during development: it's in no release file, and the built local page is unchanged.
+- cross-spawn, which the shadcn CLI uses to start programs, is now 7.1.2. On Windows, with the 7.0.6 used before, the
+  arguments of a batch file could run other commands (GHSA-ghv9-86vm-4v8m). Like minimatch, it's used only during
+  development and is in no release file.
+
 ## 0.6.3
 
 A path on the dashboard opens its sessions in Session replay, a new Path funnel counts the sessions that view pages in

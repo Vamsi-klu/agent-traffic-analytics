@@ -30,7 +30,8 @@ when the fallback fires:
 a mouse drives the pointer (mouse_pointer()), it moved at least min_moves times and it moves fewer than
 active_rate_below times a second while it moves, or more than teleport_share_above of the clicks a mouse made come
 right after a jump, or, with raw input, the class isHumanCadence gives the session's typing ends at bot (cadence.py:
-the typing as a whole, which no single typing segment shows). A pointer that hardly moved gives no rate at all: there
+the typing as a whole, which no single typing segment shows), or a mouse covers long ways to its presses faster than
+a hand does (approach_speed.py, with or without raw input). A pointer that hardly moved gives no rate at all: there
 is no movement to measure, which says
 nothing about who held it (after agent-detector's "missing is not negative"); nor has a click
 the keyboard, a finger or a pen made an approach to read. Otherwise the session is a human's when any of its
@@ -42,8 +43,10 @@ and HABITS): one ambiguous click approach that the HMM spreads over a short sess
 agents. An rrweb-only recording can show two kinds at most, so there evidence on two actions (segments where an agent
 rule fired, and the session's pointer movement when it moves too seldom) stands in for the second kind. An
 uncorroborated agent verdict is unsure, and the evidence names its one kind ("one_kind"). Phones, tablets and sessions
-with fewer than min_actions action segments are too little data and no model runs (threshold A8). Automation that looks human
-(Playwright made to move like a hand) is the environment layer's to name; behaviour does not overrule it.
+with fewer than min_actions action segments are too little data and no model runs (threshold A8). The model reads no
+click, input or change a script dispatched (features.visitor_events(): a page's own carousel makes them). Automation
+that looks human (Playwright made to move like a hand) is the environment layer's to name; behaviour does not overrule
+it.
 The shares and hand-offs come from
 timeline.py (0.3.4's per-action judge, the most accurate on mixed replays), which also reads the scroll and movement
 segments that carry evidence (movement_evidence()), so a stretch without clicks or typing still shows who was there.
@@ -66,7 +69,7 @@ import bisect
 import math
 import operator
 
-from agentcake.detect import arrival, cadence, clicks, features, timeline
+from agentcake.detect import approach_speed, arrival, cadence, clicks, features, pointer_features, segment, timeline
 from agentcake.units import MS_PER_S
 
 OPERATORS = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge, "==": operator.eq}
@@ -76,6 +79,7 @@ ACTIVE_RATE = "active_move_rate"  # the fallback basis read from the whole sessi
 TYPING = "typing_cadence"  # the fallback basis read from the whole session's typing (cadence.py)
 TELEPORTS = "teleport_clicks"  # the fallback basis read from the clicks right after a pointer jump
 ARRIVALS = "fast_arrivals"  # the fallback basis read from how the pointer arrives at its presses (arrival.py)
+QUICK = "quick_approaches"  # the fallback basis read from how fast it covers long ways to them (approach_speed.py)
 RULES = "rules"  # the basis of enough segments that are an agent's on their own evidence
 MOUSE = clicks.MOUSE
 NOT_A_MOUSE = clicks.TOUCH_OR_PEN
@@ -86,12 +90,13 @@ load_params = timeline.load_params
 def judge_session(events, raw_input=True, touch=False, session_start=None, params=None, turns=()):
     """The behaviour layer's result for one session (see the module docstring)."""
     params = params or load_params()
-    events = sorted(events, key=lambda e: e["t"])
+    events = features.visitor_events(sorted(events, key=lambda e: e["t"]))
     if touch:
         return too_little_data("touch", None, raw_input)
+    counted = len(segment.actions(events))
+    if counted < params["min_actions"]:
+        return too_little_data("few_actions", counted, raw_input)
     segments = features.session_features(events, raw_input=raw_input)
-    if len(segments) < params["min_actions"]:
-        return too_little_data("few_actions", len(segments), raw_input)
     decided = decide_segments(segments, events, raw_input, params)
     scored, smoothed, labels = decided["scored"], decided["smoothed"], decided["labels"]
     verdict, basis, evidence = decided["verdict"], decided["basis"], decided["evidence"]
@@ -101,7 +106,13 @@ def judge_session(events, raw_input=True, touch=False, session_start=None, param
                           "p_rules": p_rules, "p": p, "who": who, "rules": fired}
                          for seg, (p_rules, fired), p, who in zip(segments, scored, smoothed, labels)],
             "timeline": timeline.build(events, params, session_start, movement_evidence(segments, params), turns,
-                                       checked_stretches(basis, evidence, events, params))}
+                                       checked_stretches(basis, evidence, features.visitor_input(events), params))}
+
+
+def counted_actions(events):
+    """How many action segments (segment.actions) a session's events make toward min_actions, of the events the model
+    reads (features.visitor_events())."""
+    return len(segment.actions(features.visitor_events(sorted(events, key=lambda e: e["t"]))))
 
 
 def decide_segments(segments, events, raw_input=True, params=None):
@@ -141,7 +152,8 @@ def movement_evidence(segments, params=None):
         if seg["kind"] not in settings["kinds"]:
             continue
         logit, fired = _rule_logit(seg["features"], params)
-        rate = active_move_rate([e for e in seg["events"] if e.get("ty") == "mousemove"], params)
+        rate = active_move_rate([e for e in features.visitor_input(seg["events"]) if e.get("ty") == "mousemove"],
+                                params)  # a hand's glide: a page's scripted moves are none
         if rate is not None and rate >= params["fallback"]["active_rate_below"]:
             logit += settings["pointer_glides_weight"]
             fired.append(GLIDES)
@@ -152,15 +164,24 @@ def movement_evidence(segments, params=None):
 
 
 def active_move_rate(events, params=None):
-    """Mousemoves per second, counting only the time inside movement bursts (moves less than burst_gap_ms apart);
-    0 when the pointer moved but never in a burst (compare_models.active_rate); None, no data, with fewer than
-    min_moves moves."""
+    """Mousemoves per second, counting only the time inside movement bursts (moves less than burst_gap_ms apart, two
+    in one millisecond too: at least min_active_s); 0 when the pointer moved but never in a burst
+    (compare_models.active_rate); None, no data, with fewer than min_moves moves. Only the moves that move the
+    pointer count (pointer_moves())."""
     p = (params or load_params())["fallback"]
-    times = sorted(e["t"] for e in events if e.get("ty") == "mousemove")
+    times = sorted(e["t"] for e in pointer_moves(events))
     if len(times) < p["min_moves"]:
         return None
-    active_ms = sum(gap for gap in (b - a for a, b in zip(times, times[1:])) if gap < p["burst_gap_ms"])
-    return len(times) / max(active_ms / MS_PER_S, p["min_active_s"]) if active_ms > 0 else 0.0
+    bursts = [gap for gap in (b - a for a, b in zip(times, times[1:])) if gap < p["burst_gap_ms"]]
+    return len(times) / max(sum(bursts) / MS_PER_S, p["min_active_s"]) if bursts else 0.0
+
+
+def pointer_moves(events):
+    """The mousemoves among events that move the pointer: with a place, and not the ones a browser sends under a
+    pointer at rest while the page scrolls (pointer_features.hover_updates(): WebKit's, after each wheel scroll)."""
+    resting = pointer_features.hover_updates(sorted(events, key=lambda e: e["t"]),
+                                             segment.load_params()["features"]["hover_after_scroll_ms"])
+    return [e for e in events if e.get("ty") == "mousemove" and e.get("cx") is not None and id(e) not in resting]
 
 
 def mouse_pointer(events):
@@ -170,10 +191,8 @@ def mouse_pointer(events):
     are not a mouse's. Without a mouse the active move rate says nothing (experiment 2: touch screens and sessions
     that only scroll and type read as a pointer that never glides)."""
     pointer_types = {e.get("pt") for e in events if e.get("pt")}
-    if MOUSE in pointer_types:
-        return True
-    if pointer_types & NOT_A_MOUSE:
-        return False
+    if pointer_types:  # a named pointer type that is no mouse's is none (a finger, a pen, a vendor's own)
+        return MOUSE in pointer_types
     return any(e.get("ty") in MOUSE_EVENTS for e in events)
 
 
@@ -181,7 +200,8 @@ def teleport_click_share(events, params=None):
     """Share of the clicks a mouse made that show an approach of their own (features.approached_clicks(): not the
     keyboard's, a finger's or a pen's, and not a repeat in place of the click before) with no mousemove before
     them, or whose last move (at most click_window_ms before) came after a jump of more than jump_px in less than
-    jump_ms; None without such clicks (compare_models.choudhary)."""
+    jump_ms from the move dispatched before it, or was the session's first move; None without such clicks
+    (compare_models.choudhary). Moves and clicks of one millisecond are read in the order they came."""
     approached = features.approached_clicks(sorted(events, key=lambda e: e["t"]))
     return len(teleport_clicks(events, params)) / len(approached) if approached else None
 
@@ -190,21 +210,24 @@ def teleport_clicks(events, params=None):
     """The times of the clicks teleport_click_share() counts."""
     p = (params or load_params())["fallback"]
     events = sorted(events, key=lambda e: e["t"])
-    moves = [e for e in events if e.get("ty") == "mousemove"]
-    times = [e["t"] for e in moves]
+    order = {id(e): i for i, e in enumerate(events)}  # dispatch order: a moment's events in the order they came
+    moves = [e for e in events if e.get("ty") == "mousemove" and e.get("cx") is not None]  # moves with a place
+    # a move recorded twice (a replay's copy: the same record, field for field) is one move, no step from itself
+    moves = [e for k, e in enumerate(moves) if not k or e != moves[k - 1]]
+    times, keys = [e["t"] for e in moves], [(e["t"], order[id(e)]) for e in moves]
     out = []
     for click in features.approached_clicks(events):
-        seen = bisect.bisect_right(times, click["t"])
+        seen = bisect.bisect_left(keys, (click["t"], order[id(click)]))  # the moves dispatched before the click
         if not seen:
             out.append(click["t"])
             continue
-        last = moves[seen - 1]
-        before = bisect.bisect_left(times, last["t"])  # moves strictly earlier than the last one
+        at = seen - 1  # the last move dispatched before the click
+        last = moves[at]
         if click["t"] - last["t"] <= p["click_window_ms"]:
-            if not before:
+            if not at:  # the session's first recorded move
                 out.append(click["t"])
-            elif last["t"] - times[before - 1] < p["jump_ms"] and _jump(moves[before - 1], last) > p["jump_px"]:
-                out.append(click["t"])
+            elif last["t"] - times[at - 1] < p["jump_ms"] and _jump(moves[at - 1], last) > p["jump_px"]:
+                out.append(click["t"])  # the step into the last move, from the move dispatched before it
     return out
 
 
@@ -221,8 +244,10 @@ def checked_stretches(basis, evidence, events, params=None):
         out += [{"check": TELEPORTS, "from": t, "to": t} for t in teleport_clicks(events, params)]
     if ARRIVALS in basis:
         out.append({"check": ARRIVALS, "from": evidence[ARRIVALS]["span"][0], "to": evidence[ARRIVALS]["span"][1]})
+    if QUICK in basis:
+        out.append({"check": QUICK, "from": evidence[QUICK]["span"][0], "to": evidence[QUICK]["span"][1]})
     if ACTIVE_RATE in basis and RULES not in basis:  # all the movement: only when nothing located the agent's part
-        moves = sorted(e["t"] for e in events if e.get("ty") == "mousemove")
+        moves = sorted(e["t"] for e in pointer_moves(events))
         out.append({"check": ACTIVE_RATE, "from": moves[0], "to": moves[-1]})
     return out
 
@@ -251,6 +276,7 @@ def _holds(condition, feature_values):
 
 
 def _evidence(labels, scored, events, params):
+    events = features.visitor_input(events)  # the session-level checks read the visitor's own devices only
     n = len(labels)
     hits = {}
     for _, fired in scored:
@@ -263,6 +289,7 @@ def _evidence(labels, scored, events, params):
             "unsure_share": labels.count("unsure") / n, "active_move_rate": active_move_rate(events, params),
             "mouse_pointer": mouse_pointer(events), "teleport_click_share": teleport_click_share(events, params),
             TYPING: cadence.judge(events, params["cadence"]), ARRIVALS: arrival.judge(events, params["arrival"]),
+            QUICK: approach_speed.judge(events, params["approach_speed"]),
             "rule_hits": hits, "agent_kinds": sorted({agent_rules[r] for r in hits if r in agent_rules}),
             "agent_observations": sum(1 for _, fired in scored if any(r in agent_rules for r in fired))}
 
@@ -287,6 +314,9 @@ def _decide(evidence, params, raw_input=True):
     arrivals = evidence[ARRIVALS]
     if raw_input and evidence["mouse_pointer"] and arrivals and arrivals["holds"]:
         basis.append(ARRIVALS)
+    quick = evidence[QUICK]
+    if evidence["mouse_pointer"] and quick and quick["holds"]:
+        basis.append(QUICK)
     if basis:
         kinds = _kinds(evidence, basis, params)
         if _corroborated(evidence, basis, kinds, params, raw_input):

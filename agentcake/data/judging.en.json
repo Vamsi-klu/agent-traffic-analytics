@@ -25,7 +25,7 @@
       "extension": {"label": "Browser extension", "about": "The page shows signs of a browser extension, but not which one. It can be an AI agent working for a human, or a script."}
     },
     "operator": {"about": "The IP address is in a range that {operator} publishes for its agents. Which of its products acted isn't known."},
-    "forms": {"products": ["Muse"], "kinds": {"cloud-agent": "cloud_browser", "ai-browser-extension": "extension"}},
+    "forms": {"products": ["Muse", "Instinct"], "kinds": {"cloud-agent": "cloud_browser", "ai-browser-extension": "extension"}},
     "separator": " · "
   },
   "classes": {

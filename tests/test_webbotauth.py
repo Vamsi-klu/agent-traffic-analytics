@@ -321,6 +321,12 @@ class SettingsAndReasons(unittest.TestCase):
                          "signature.")
         self.assertEqual(set(SHIPPED.details), set(webbotauth.CODES) - {"unsigned"})
 
+    def test_an_algorithm_that_is_no_text_is_kept_as_its_field_text(self):
+        for alg in ("1.5", ":YWJj:"):  # a decimal and a byte sequence: no JSON number or text holds them as parsed
+            inputs = f'sig1=("@authority");created={NOW};keyid="k";alg={alg};tag="web-bot-auth"'
+            result = webbotauth.verify_request(request([("Signature-Input", inputs)]), {}, NOW)
+            self.assertEqual(json.loads(json.dumps(result.facts))["alg"], alg)
+
     def test_the_test_signer_reproduces_rfc_8032_test_1(self):
         # so the signatures it makes for these tests are real Ed25519 signatures
         signer = Signer(bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"))
@@ -373,6 +379,9 @@ class Sessions(unittest.TestCase):
     def test_an_unsigned_request_is_not_remembered(self):
         self.assertEqual(self.sessions.verify("s2", request([])).outcome, NONE)
         self.assertEqual(self.sessions.verify("s2", self.signed).outcome, VERIFIED)
+        claim = request([("Signature-Agent", '"https://agent.example"')])  # a claim, no signature: not remembered
+        self.assertEqual(self.sessions.verify("s3", claim).outcome, DECLARED)
+        self.assertEqual(self.sessions.verify("s3", self.signed).outcome, VERIFIED)
 
     def test_the_oldest_session_leaves_the_cache_first(self):
         small = dataclasses.replace(SHIPPED, session_cache_size=2)

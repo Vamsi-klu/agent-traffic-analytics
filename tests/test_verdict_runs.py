@@ -7,7 +7,9 @@ or inputs of its own however fast, and its scrolling and pointer movement alone 
 the other side that does not count, with what it was counted in. With agent evidence, a long enough human run makes a
 session Human + agent; where the name it rests on drives its own cloud browser (verdict.json "mixed" "handoff_only",
 each one a cloud agent of the lists), only with the agent's part and a hand-off too, else it is the agent's, and a
-reason says why. The whole verdict is in test_verdict.py (Muse and Grok Bot: test_verdict_browsers.py).
+reason says why. The segments a verdict keeps never overlap: a run whose activity began before the run ahead of it
+ended (a typing burst around a scroll) begins where that one ended. The whole verdict is in test_verdict.py (Muse and
+Grok Bot: test_verdict_browsers.py).
 """
 import os
 import sys
@@ -16,7 +18,7 @@ import unittest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 
-from verdict_cases import run  # noqa: E402
+from verdict_cases import AGENT_RUN, S, T0, behavior, evidence, hit, run  # noqa: E402
 from agentcake import datafiles  # noqa: E402
 from agentcake.detect import timeline, verdict, verdict_runs  # noqa: E402
 
@@ -108,6 +110,67 @@ class HandoffOnlyNames(unittest.TestCase):
                 self.assertEqual(entries[list_id]["kind"], "cloud-agent")
                 self.assertTrue(why.strip())
 
+
+class Segments(unittest.TestCase):
+    def test_the_segments_a_verdict_keeps_never_overlap_and_their_counts_stay(self):
+        """A typing burst begun before the scrolls that came during it: its run starts before the run ahead of it
+        ends, as the timeline orders steps by their last input; the segment kept starts where that run ended."""
+        runs = (run("human", 0, 26, 4, 0.1), run("unsure", 22, 45, 1, 0.5), run("human", 46, 70, 6, 0.1))
+        found = verdict.decide(evidence(behavior_result=behavior("human", *runs)))
+        starts = [(s["start"], s["end"]) for s in found["segments"]]
+        self.assertEqual(starts, [(runs[0]["start"], runs[0]["end"]), (runs[0]["end"], runs[1]["end"]),
+                                  (runs[2]["start"], runs[2]["end"])])
+        self.assertEqual([(s["model_who"], s["n"]) for s in found["segments"]], [("human", 4), ("unsure", 1),
+                                                                                  ("human", 6)])
+
+    def test_an_agent_run_the_assistive_exception_does_not_count_is_nobodys(self):
+        """Keyboard navigation without a pointer is not treated as agent behaviour (behavior.assistive): the Human on
+        thin evidence it leaves keeps no Agent segment and no agent share, its run's own label in model_who."""
+        found = verdict.decide(evidence(behavior_result=behavior("agent", AGENT_RUN),
+                                        assistive={"keys": 40, "pointer_moves": 0}))
+        self.assertEqual(found["class"], "not_sure")
+        self.assertEqual([(s["who"], s["model_who"]) for s in found["segments"]], [("unsure", "agent")])
+        self.assertEqual(found["shares"]["agent"], 0.0)
+
+    def test_a_human_on_thin_evidence_has_no_agent_segment(self):
+        """Agent evidence of one kind does not count (behavior.one-kind): the runs the timeline gave an agent are
+        nobody's, as the class says, their own label kept in model_who."""
+        result = behavior("unsure", run("agent", 0, 20, 3, 0.9))
+        result["evidence"]["one_kind"] = "approach"
+        found = verdict.decide(evidence(behavior_result=result))
+        self.assertEqual(found["class"], "not_sure")
+        self.assertEqual([(s["who"], s["model_who"]) for s in found["segments"]], [("unsure", "agent")])
+        self.assertEqual(found["shares"]["agent"], 0.0)
+
+    def test_a_segment_never_begins_where_the_one_before_it_did(self):
+        """The segments table keys a segment by its start (schema.sql): a typing burst whose segment would begin where
+        a click's point run ahead of it is would replace that run there, so it begins a millisecond later."""
+        runs = [run("human", 50, 50, 1, 0.1), run("agent", 40, 55, 6, 0.9), run("agent", 55, 55, 1, 0.9)]
+        starts = [(s["start"] - T0, s["end"] - T0) for s in verdict_runs.segments(runs, "mixed")]
+        self.assertEqual(starts, [(50 * S, 50 * S), (50 * S + 1, 55 * S), (55 * S, 55 * S)])
+
+
+class SessionStart(unittest.TestCase):
+    def test_moments_count_from_the_earliest_page_whatever_the_page_order(self):
+        """A session begun on a page left open for 30 minutes numbers its later pages from 1 again, so the page order
+        (page numbers first) can put a later page first; a hand-off is said from the session's earliest page."""
+        runs = (run("human", 0, 30, 6, 0.1), run("agent", 31, 60, 8, 0.95))
+        pages = [{"t": T0 + 20 * S}, {"t": T0}]  # the later page first, as its number (1) puts it
+        found = verdict.decide(evidence(hits=[hit("env.product.claude-chrome-indicator")], pages=pages,
+                                        behavior_result=behavior("agent", *runs)))
+        self.assertEqual(found["class"], "mixed")
+        (handoff,) = [r for r in found["reasons"] if r["id"] == "behavior.handoff"]
+        self.assertEqual(handoff["facts"]["at"], 31)
+
+
+    def test_a_hand_off_is_said_in_whole_seconds_down_as_the_player_says_it(self):
+        """33.75 s in is 0:33 on the replay's clock (markers.clock): the reason kept without the replay's start says
+        the same moment."""
+        runs = (run("human", 0, 30, 6, 0.1), run("agent", 33.75, 60, 8, 0.95))
+        found = verdict.decide(evidence(hits=[hit("env.product.claude-chrome-indicator")], pages=[{"t": T0}],
+                                        behavior_result=behavior("agent", *runs)))
+        (handoff,) = [r for r in found["reasons"] if r["id"] == "behavior.handoff"]
+        self.assertEqual(handoff["facts"]["at"], 33)
 
 if __name__ == "__main__":
     unittest.main()

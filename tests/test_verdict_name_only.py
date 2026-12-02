@@ -4,6 +4,9 @@ replace, clear or dispute another level's name (they are then only listed among 
 
     python3 -I -m unittest discover -s tests -p test_verdict_name_only.py -v      (from the repository root)
 
+env.ext.closed-shadow-host (the attribute-less element Claude in Chrome adds, which an ordinary element can look like)
+is one too since 0.6.4 (the owner's O9 (b)): beside the DevTools-protocol leak it made a person an Agent.
+
 env.ext.muse-overlay-host: while it acts, Muse's Chrome extension adds one element under <html>, a random two-part
 uppercase tag with the popover and style attributes (a full-page overlay that takes no clicks; 3 of 3 recorded runs,
 test shop 2026-11-26; never in the other data sets). A person with DevTools open has the DevTools-protocol leak, and a
@@ -23,10 +26,10 @@ from agentcake.api import reasons as shown_reasons  # noqa: E402
 from agentcake.detect import verdict, verdict_text  # noqa: E402
 
 OVERLAY = "env.ext.muse-overlay-host"
-NAME_ONLY = (OVERLAY,)
+CLAUDE_TRACE = "env.ext.closed-shadow-host"  # weak, suggests claude-chrome
+NAME_ONLY = (OVERLAY, "env.cloud.instinct-computer", CLAUDE_TRACE)  # Muse's overlay, Instinct's computer, Claude's host
 CLOUD = "env.cloud.linux-swiftshader"  # soft: Linux, Chrome 139+ and SwiftShader
 DEVTOOLS = "env.auto.cdp-runtime-leak"  # soft: a person with DevTools open has it too
-CLAUDE_TRACE = "env.ext.closed-shadow-host"  # soft, suggests claude-chrome
 PLAYWRIGHT = "env.auto.playwright-globals"  # hard, names playwright
 TAKEOVER = (AGENT_RUN, run("human", 61, 120, 15, 0.08))  # the agent acts, then a person acts
 NAMING = ("name", "display_name", "operator", "kind", "name_certainty", "name_method", "category", "form", "candidates",
@@ -72,11 +75,13 @@ class NamesAnAgentFoundOtherwise(unittest.TestCase):
         self.assertEqual(environment["state"], "no_hit")
         self.assertIn("This visit is likely from Muse.", [found["text"] for found in environment["reasons"]])
 
-    def test_a_name_from_an_extension_s_own_trace_keeps_the_agent_s_tone(self):
-        """Level 4: Claude in Chrome's own trace counts toward the class, and its naming reason is an agent's."""
+    def test_claude_in_chromes_own_trace_names_an_agent_found_otherwise(self):
+        """Claude in Chrome's own trace is name-only too: it names the agent behaviour found, its naming reason in no
+        side's tone, and the environment layer finds no agent."""
         result = decided([CLAUDE_TRACE], behavior("agent", AGENT_RUN))
         said = next(r for r in result["reasons"] if r["id"] == "name.from-trace")
-        self.assertEqual((result["name"], said["tone"]), ("claude-chrome", verdict_text.AGENT_TONE))
+        self.assertEqual((result["name"], said["tone"]), ("claude-chrome", verdict_text.NO_TONE))
+        self.assertEqual(result["layers"]["environment"]["state"], "no_hit")
 
     def test_it_says_the_form_muse_acted_in(self):
         """The overlay's rule says Muse acted as a browser extension; Muse's cloud-browser rule, as a cloud browser."""
@@ -101,11 +106,10 @@ class NeverReplacesAnotherName(unittest.TestCase):
         self.assertEqual(outranked(result), [])
         self.assertIn(OVERLAY, ids(result))
 
-    def test_claude_in_chromes_own_trace_keeps_its_name(self):
+    def test_two_name_only_traces_that_point_two_ways_name_nobody(self):
         result = decided([CLAUDE_TRACE, OVERLAY], behavior("agent", AGENT_RUN))
-        self.assertEqual((result["class"], result["name"], result["name_method"]),
-                         ("agent", "claude-chrome", "extension-trace"))
-        self.assertEqual((outranked(result), ids(result).count("name.disagree")), ([], 0))
+        self.assertEqual((result["class"], result["name"]), ("agent", None))
+        self.assertEqual((outranked(result), ids(result).count("name.disagree")), ([], 1))
 
     def test_declarations_that_disagree_still_name_nobody(self):
         uas = {"page": [MANUS], "collector": [MANUS], "server": [CHATGPT_USER]}
@@ -135,6 +139,21 @@ class NeverReplacesAnotherName(unittest.TestCase):
                 result = decided(["env.auto.webdriver", default, OVERLAY], behavior("agent", AGENT_RUN))
                 self.assertEqual((result["class"], result["row"], result["name"]), ("agent", "automated", None))
 
+    def test_a_tools_defaults_and_instincts_machine_name_neither(self):
+        """Instinct's cloud computer is an agent product's trace too: beside it a tool's defaults name no tool."""
+        for default in ("env.auto.playwright-default-screen", "env.auto.puppeteer-default-viewport"):
+            with self.subTest(default):
+                result = decided(["env.auto.webdriver", default, "env.cloud.instinct-computer"],
+                                 behavior("agent", AGENT_RUN))
+                self.assertEqual((result["class"], result["row"], result["name"]), ("agent", "automated", None))
+
+    def test_a_name_from_the_overlay_leaves_no_sentence_that_no_tool_shows(self):
+        """Agent behaviour backs the DevTools-protocol leak (an automated browser) and the overlay names Muse: the page
+        shows Muse's row, and no reason says the browser doesn't show which tool (Codex review, round 6)."""
+        result = decided([DEVTOOLS, OVERLAY], behavior("agent", AGENT_RUN))
+        self.assertEqual(result["name"], "muse")
+        self.assertNotIn("env.automated", [r["id"] for r in result["reasons"]])
+
     def test_product_rules_that_disagree_still_name_nobody(self):
         result = decided(["env.product.muse", "env.product.grok-bot-password-manager", OVERLAY],
                          behavior("agent", AGENT_RUN))
@@ -153,23 +172,27 @@ class NeverDecidesAClass(unittest.TestCase):
         self.assertEqual((result["class"], result["name"]), ("human", None))
 
     def test_only_an_unnamed_agent_gains_a_name(self):
-        """Every behaviour and trace mix: with a name-only trace, everything but the naming is as it was (class, Agent
-        row, confidence, percent, layers, timeline), and the name changes only from none to the product it suggests."""
+        """Every behaviour and trace mix: with a name-only trace, everything but the naming is as it was (class,
+        confidence, percent, layers, timeline), and the name changes only from none to the product it suggests. The
+        Agent row is the naming's too: an agent the trace names is in its product's row (an AI agent's, never the
+        Automated browser's), and an agent it does not name keeps its row."""
         behaviours = [behavior("human", HUMAN_RUN), behavior("agent", AGENT_RUN), too_little(),
                       behavior("unsure", run("unsure", 0, 30, 6, 0.5)), behavior("agent", *TAKEOVER),
                       without_handoffs(behavior("agent", *TAKEOVER)),
                       behavior("agent", run("agent", 0, 20, 8, 0.9, acts=0), run("human", 21, 90, 15, 0.08))]
         grok = "env.product.grok-bot-password-manager"
-        others = [[], [DEVTOOLS], [CLOUD], [CLAUDE_TRACE], [PLAYWRIGHT], [DEVTOOLS, "env.ext.viewport-shrink"],
+        others = [[], [DEVTOOLS], [CLOUD], [PLAYWRIGHT], [DEVTOOLS, "env.ext.viewport-shrink"],
                   ["env.product.muse"], [grok], ["env.product.muse", grok]]
         for rule, (index, result), traces in itertools.product(NAME_ONLY, enumerate(behaviours), others):
             with self.subTest(rule=rule, behaviour=index, traces=traces):
                 before, after = decided(traces, result), decided(traces + [rule], result)
-                self.assertEqual({k: v for k, v in after.items() if k not in NAMING},
-                                 {k: v for k, v in before.items() if k not in NAMING})
                 suggested, disputed = hit(rule).suggests, "name.disagree" in ids(before)
                 unnamed_agent = before["name"] is None and before["class"] in ("agent", "mixed") and not disputed
+                rows = ("row", "judging") if unnamed_agent else ()
+                self.assertEqual({k: v for k, v in after.items() if k not in NAMING + rows},
+                                 {k: v for k, v in before.items() if k not in NAMING + rows})
                 self.assertEqual(after["name"], suggested if unnamed_agent else before["name"])
+                self.assertEqual(after["row"], "ai" if unnamed_agent else before["row"])
                 self.assertEqual(outranked(after), outranked(before))
                 self.assertEqual(ids(after).count("name.disagree"), ids(before).count("name.disagree"))
 

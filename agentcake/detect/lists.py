@@ -171,6 +171,7 @@ class Lists:
     def __init__(self, files, kinds, location):
         names, ranges = files["names.json"], files["ip_ranges.json"]
         self.built, self.schema, self.location, self.skipped = names["built"], names["schema"], location, []
+        datetime.date.fromisoformat(self.built)  # a build date that is no date makes the snapshot unreadable (skipped)
         self._kinds = kinds["kinds"]
         self._names = lists_compat.canonical_names(names["names"], kinds.get("retired_ids", {}))
         self._matchers = [(entry, [_Pattern(p, names["matching"]) for p in entry["patterns"]])

@@ -28,6 +28,7 @@ from agentcake.detect.httpsig import DEFAULT_PORTS
 
 # the members a thumbprint hashes, per key type (RFC 7638 3.2; RFC 8037 2 for OKP)
 THUMBPRINT_MEMBERS = {"OKP": ("crv", "kty", "x"), "EC": ("crv", "kty", "x", "y"), "RSA": ("e", "kty", "n")}
+MAX_PORT, MAX_PORT_DIGITS = 65535, 5  # protocol: a TCP port, as an URL writes it (RFC 3986 allows leading zeros)
 URL = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<host>[A-Za-z0-9.-]+)(?::(?P<port>[0-9]+))?"
                  r"(?P<path>/[^?#]*)?(?:\?[^#]*)?")
 HOST = re.compile(r"[a-z0-9.-]+(?::[0-9]+)?")
@@ -79,7 +80,7 @@ class KeyDirectory:
 
 def thumbprint(jwk):
     """The JWK SHA-256 thumbprint (RFC 7638), base64url without padding; ValueError without the required members."""
-    members = THUMBPRINT_MEMBERS.get(jwk.get("kty"))
+    members = THUMBPRINT_MEMBERS.get(jwk.get("kty")) if isinstance(jwk.get("kty"), str) else None
     if members is None or not all(isinstance(jwk.get(member), str) for member in members):
         raise ValueError(f"no thumbprint for a JWK of type {jwk.get('kty')!r} without its required members")
     canonical = json.dumps({member: jwk[member] for member in members}, separators=(",", ":"), sort_keys=True,
@@ -100,6 +101,8 @@ def signer_identifier(value, settings):
     if not PATH.fullmatch(path):
         return None
     scheme, host, port = match["scheme"].lower(), match["host"].lower(), match["port"]
+    if port is not None and (len(port) > MAX_PORT_DIGITS or int(port) > MAX_PORT):
+        return None  # no port (a decimal string too long for int() raised)
     authority = host if port is None or int(port) == DEFAULT_PORTS.get(scheme) else f"{host}:{int(port)}"
     path = _remove_dot_segments(PERCENT_ENCODED.sub(_normalise_percent_encoding, path))
     if path in ("/", settings.directory_well_known_path):

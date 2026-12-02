@@ -57,7 +57,7 @@ def taken(con, session_id, verdict, turns, runs, views=None, opens=None):
     and turns, its own verdict and agent_turns; runs, its stored segments (t_start, t_end, actor)."""
     whole = None if turns == HUMAN_AGENT else verdict  # a Human + agent session's input outside every run is unsure
     if views is None:
-        routes, opens = pages.signals(con, session_id)
+        routes, opens, _ = pages.signals(con, session_id)
         views = pages.views(con, session_id, routes)
     return recorded(con, session_id, runs, whole, views, opens)
 
@@ -92,11 +92,21 @@ def who_at(runs, whole):
     fallback = whole if whole in WHOLE_VERDICTS else UNSURE
 
     def who(t):
-        for t_start, t_end, actor in runs:
-            if t_start <= t <= t_end:
-                return actor
-        return fallback
+        run = run_at(runs, t)
+        return run[-1] if run else fallback
     return who
+
+
+def raw_type(record):
+    """A raw record's type when it is text, as cake.js sends it; None for any other value (a client other than cake.js:
+    the collector keeps any record with a time, and the judge's input leaves such a type out too)."""
+    ty = record.get("ty")
+    return ty if isinstance(ty, str) else None
+
+
+def run_at(runs, t):
+    """The stored segment (t_start, t_end, actor) a moment falls in, ends included; None when it falls in none."""
+    return next((run for run in runs if run[0] <= t <= run[1]), None)
 
 
 def _joins(last, kind, target):
@@ -109,8 +119,15 @@ def _joins(last, kind, target):
 
 
 def _same_page(views, view, start, end):
-    """Whether no new address opened in this page view between start and end."""
-    return not any(address.t is not None and start < address.t <= end for address in views.get(view, ())[1:])
+    """Whether no new address opened between start and end: in this page view, or, for input without one (the
+    replay's, in a session without raw input or page records), in any page view but at the first of them all, as
+    pages.Visit places such input by its time alone (input before the first page is on it)."""
+    if view is None:
+        changes = sorted(address.t for key, history in views.items() if key is not None for address in history
+                         if address.t is not None)[1:]
+    else:
+        changes = [address.t for address in views.get(view, ())[1:] if address.t is not None]
+    return not any(start < t <= end for t in changes)
 
 
 def _raw_actions(con, session_id):
@@ -121,7 +138,7 @@ def _raw_actions(con, session_id):
         if not any(name in text for name in wanted):
             continue
         record = json.loads(text)
-        if record.get("ty") in wanted and record.get("t") is not None:
+        if raw_type(record) in wanted and record.get("t") is not None:
             records.append(record)
             views[id(record)] = page
     return [(record["t"], kind, record.get(TARGET), views[id(record)])
@@ -130,7 +147,7 @@ def _raw_actions(con, session_id):
 
 def _page_opens(con, session_id, opens=None):
     if opens is None:
-        _, opens = pages.signals(con, session_id)
+        _, opens, _ = pages.signals(con, session_id)
     return [(t, OPEN, None, page) for t, page in opens]
 
 

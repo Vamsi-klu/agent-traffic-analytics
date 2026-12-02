@@ -27,7 +27,7 @@ IPAD_DESKTOP_MODE = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKi
 FAMILY = ("env.spoof.phone-ua-desktop-platform", "env.spoof.ios-ua-chromium-engine", "env.spoof.android-ua-apple-gpu")
 EMULATION_TOO = ("env.auto.cdp-runtime-leak", "env.spoof.worker-mismatch", "env.spoof.system-font-names",
                  "env.spoof.request-os-mismatch", "env.spoof.ua-platform-mismatch")
-OTHER_KINDS = ("env.auto.chrome-object-missing", "env.cloud.linux-swiftshader", "env.ext.closed-shadow-host")
+OTHER_KINDS = ("env.auto.chrome-object-missing", "env.cloud.linux-swiftshader", "env.ext.extension-probe")
 AGENT_CLASSES = ("agent", "mixed")
 
 

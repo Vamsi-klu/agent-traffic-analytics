@@ -92,6 +92,17 @@ class HumanAndAgentAgree(OpenedCase):
         self.assertTrue(body["summary"].startswith("A human was active from "), body["summary"])
         self.assertEqual(disagreements(body), [])
 
+    def test_the_behavior_layer_of_a_human_agent_session_without_hand_offs_reads_what_it_saw(self):
+        """The same session has no hand-off on its timeline: its behavior layer saw a human only, so it reads Human with
+        its own percent (it reads Human + agent when the timeline has hand-offs)."""
+        body = self.opened(clicks(8, T0), ua=verdict_cases.MANUS)
+        self.assertEqual((body["session"]["agent_turns"], body["timeline"]["handoffs"]), ("human_agent", []))
+        behavior = next(layer for layer in body["layers"] if layer["layer"] == "behavior")
+        self.assertEqual(behavior["state"], "human")
+        self.assertIsNotNone(behavior["percent"])
+        self.assertNotIn("took turns", " ".join(reason["text"] for reason in behavior["reasons"]))
+        self.assertEqual(disagreements(body), [])
+
     def test_only_a_human_and_agent_session_whose_agent_took_no_part_is_told_as_the_humans_turn(self):
         """The human's turn alone is how the page tells a human with the agent in the browser (its title says so);
         an Agent session whose agent's run holds no action All actions lists still tells that run, as before."""

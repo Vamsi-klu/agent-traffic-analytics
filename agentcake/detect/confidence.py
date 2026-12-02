@@ -127,10 +127,12 @@ def _behaviour(behaviour, cls, table, state=None):
         return None
     evidence, raw_input = behaviour.get("evidence") or {}, behaviour.get("raw_input", True)
     typing, arrivals = evidence.get(TYPING), evidence.get(ARRIVALS)
-    if raw_input and typing and typing["class"] == BOT_TYPING:
-        chance = 1 / (1 + math.exp(-(_logit(chance) + _logit(table["layers"][TYPING]))))
+    logit = _logit(chance)
     if raw_input and evidence.get("mouse_pointer") and arrivals and arrivals["holds"]:  # as the model reads it
-        chance = 1 / (1 + math.exp(-(max(_logit(chance), 0.0) + _logit(table["layers"][ARRIVALS]))))
+        logit = max(logit, 0.0) + _logit(table["layers"][ARRIVALS])  # the map counts only above even, then each adds
+    if raw_input and typing and typing["class"] == BOT_TYPING:
+        logit += _logit(table["layers"][TYPING])
+    chance = 1 / (1 + math.exp(-logit))
     if state == HUMAN:  # the layer's own conclusion is the side: the percent is how sure it is
         return HUMAN, 1 - chance
     if state in (AGENT, MIXED):

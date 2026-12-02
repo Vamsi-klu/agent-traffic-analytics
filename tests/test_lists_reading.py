@@ -99,6 +99,23 @@ class ParsedOnceTest(unittest.TestCase):
         self.assertEqual((with_broken.location, len(with_broken.skipped)), ("bundled", 1))
         self.assertEqual(clean.skipped, [], "one load's skipped updates are not another's")
 
+    def test_an_update_whose_build_date_is_no_date_is_skipped(self):
+        """A downloaded snapshot that says "built": null (or any text that is no date) is skipped like an unreadable
+        one: the release's lists judge, where comparing the dates stopped every judgement (Codex review, round 6)."""
+        newer = datetime.date.fromisoformat(lists.Lists.load(BUNDLED).built) + datetime.timedelta(days=5)
+        for built in (None, "soon"):
+            with self.subTest(built=built):
+                home = os.path.join(self.root, f"home-{built}")
+                update = self.copy_bundled(os.path.join(f"home-{built}", str(newer)))
+                path = os.path.join(update, "names.json")
+                with open(path, encoding="utf-8") as f:
+                    snapshot = json.load(f)
+                snapshot["built"] = built
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(snapshot, f)
+                loaded = lists.Lists.load(BUNDLED, user_root=home)
+                self.assertEqual((loaded.location, len(loaded.skipped)), ("bundled", 1))
+
 
 class NetworkSpanTest(unittest.TestCase):
     """An address block is read as ipaddress.ip_network reads it: the same first and last address, the same errors,

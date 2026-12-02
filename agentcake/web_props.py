@@ -31,6 +31,8 @@ from urllib.parse import parse_qs
 
 from agentcake import addresses, streams, web_channel, web_device, web_time
 from agentcake.datafiles import load
+from agentcake.detect.shapes import list_of, object_of
+from agentcake.upload import MAX_SAFE_INTEGER
 
 SCRIPT = load("data/cakejs.json")["script"]
 SOURCE = SCRIPT["source"]
@@ -64,7 +66,7 @@ def keep(con, batch, visit):
             if MARKS[SESSION] in record.text:
                 _device_of_page(con, session, batch.page_view)
         elif MARKS[ENVIRONMENT] in record.text:
-            _environment(con, session, batch.user_agent, json.loads(record.text).get("env") or {})
+            _environment(con, session, batch.user_agent, object_of(json.loads(record.text).get("env")))
     web_time.keep(con, batch)
 
 
@@ -73,9 +75,10 @@ def from_record(record):
     (its referrer, when it sent one, whole: fill() takes only the domain of it)."""
     if not isinstance(record.get("utm"), dict) or "rd" not in record:
         return None
-    clicks = [name for name in SOURCE["click_ids"] if name in (record.get("ck") or ())]
-    return _make_entry(record.get("t"), record.get("rd") or "", record["utm"], clicks, record.get("lang"),
-                       record.get("tzo"))
+    clicks = [name for name in SOURCE["click_ids"] if name in list_of(record.get("ck"))]
+    domain = record.get("rd")
+    return _make_entry(record.get("t"), domain if isinstance(domain, str) else "", record["utm"], clicks,
+                       record.get("lang"), record.get("tzo"))
 
 
 def _make_entry(t, referring_domain, utm, clicks, language, tz_offset):
@@ -86,8 +89,7 @@ def _make_entry(t, referring_domain, utm, clicks, language, tz_offset):
                  utm_medium=values["utm_medium"], utm_campaign=values["utm_campaign"],
                  utm_content=values["utm_content"], utm_term=values["utm_term"], gad_source=values[AD_SOURCE],
                  click_ids=CLICK_SEPARATOR.join(clicks) or None, has_gclid=GCLID in clicks, has_fbclid=FBCLID in clicks,
-                 language=language if isinstance(language, str) else None,
-                 tz_offset=tz_offset if isinstance(tz_offset, int) else None)
+                 language=language if isinstance(language, str) else None, tz_offset=_offset(tz_offset))
 
 
 def _entry(con, session, entry):
@@ -134,12 +136,18 @@ def _language(con, session, language, tz_offset):
 
 def _environment(con, session, user_agent, env):
     """The environment record: the device type with the screen and client hints, and the language and offset."""
-    if user_agent or env.get("userAgent"):
-        device = web_device.describe(user_agent or env.get("userAgent"), env)
+    agent = user_agent or env.get("userAgent")
+    if isinstance(agent, str) and agent:
+        device = web_device.describe(agent, env)
         con.execute("UPDATE session_web SET browser=?, os=?, device_type=? WHERE session_id=?", (*device, session))
-    offset = env.get("tzOffset")
     _language(con, session, env.get("language") if isinstance(env.get("language"), str) else None,
-              offset if isinstance(offset, int) else None)
+              _offset(env.get("tzOffset")))
+
+
+def _offset(value):
+    """A time zone offset as cake.js sends one (whole minutes, Date.getTimezoneOffset()), else None: another value,
+    or a whole number no JavaScript number holds exactly, which the database could not store either."""
+    return value if type(value) is int and abs(value) <= MAX_SAFE_INTEGER else None
 
 
 def fill(con, session_ids):

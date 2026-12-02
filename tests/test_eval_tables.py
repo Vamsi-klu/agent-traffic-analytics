@@ -197,6 +197,17 @@ class Keep(unittest.TestCase):
         self.assertIsNone(collector["behavior"])
         self.assertEqual({h.half for h in collector["env"].hits}, {"collector"})
 
+    def test_a_rule_that_reads_two_halves_holds_only_where_both_are_kept(self):
+        """The referrer rule is the server half's (the page request's Sec-Fetch headers) and reads the page's own
+        facts too (its referrer, the touch points): the server half alone could not make it hold."""
+        referrer = vc.hit("env.auto.referrer-on-direct-open")
+        built = vc.evidence(hits=[referrer, vc.hit("env.auto.webdriver")])
+        held = {tuple(halves): [h.rule for h in evidence_builder.keep(built, halves=halves)["env"].hits]
+                for halves in (["server"], ["page"], ["page", "server"], ["page", "collector", "server"])}
+        self.assertEqual(held, {("server",): [], ("page",): ["env.auto.webdriver"],
+                                ("page", "server"): [referrer.rule, "env.auto.webdriver"],
+                                ("page", "collector", "server"): [referrer.rule, "env.auto.webdriver"]})
+
     def test_keeping_layers(self):
         built = vc.evidence(uas=vc.HEADLESS, hits=[vc.hit("env.auto.webdriver")],
                             behavior_result=vc.behavior("agent", vc.AGENT_RUN))

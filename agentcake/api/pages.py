@@ -2,14 +2,15 @@
 pages the session went to, the page it came in on and the page it left from).
 
 PostHog's session list named each session's start point and end point, and its replay lists the session's events in
-time order beside the player; this does the same for pages. A page opens when a page view begins: cake.js's page record
-(the "Open" of actions.py), or an rrweb Meta event in a cake 0.3.x recording; a page view whose record never arrived
-begins at its first action or its first batch, whichever came first. A single-page app changes the address without a
-new page view: cake.js records each pathname change as a path signal in the env stream (web_time.PATH), at the exact
-moment it happened, and also writes the page's address on every batch it sends (batches.url: path and query, never the
-fragment), which enriches signal paths with query strings, captures query-only transitions, and provides the fallback
-for older recordings without path signals. A session with nothing to go by (a cake 0.3.4 visit) has one page: its own
-address, from its start.
+time order beside the player; this does the same for pages. A page opens when a page view begins: cake.js's page
+record (the "Open" of actions.py), or an rrweb Meta event in a cake 0.3.x recording; a page view whose record never
+arrived begins at its first action or its first batch, whichever came first. A single-page app changes the address
+without a new page view: cake.js records a changed pathname as a path signal in the env stream (web_time.PATH) when it
+sees it, at its next record or flush, timed at the raw input that showed it when that time fits the records before,
+else at that moment, and also writes the page's address on every batch it sends (batches.url: path and query, never
+the fragment), which enriches signal paths with query strings, captures query-only transitions, and provides the
+fallback for older recordings without path signals. A session with nothing to go by (a cake 0.3.4 visit) has one page:
+its own address, from its start.
 
 A page lasts until the next one opens, the last one until the session's end (the timeline's length). Its actions are
 the visitor's input on it (All actions without the "Open" rows): an action belongs to the page of its own page view
@@ -18,8 +19,9 @@ that moment. Who acted on a page is named as the session categories are: a human
 human and an agent (Human + agent), or unknown when all its actions are; a page without actions names nobody (None:
 the page shows a dash, as no one acted on it).
 
-    signals(con, session_id) -> (routes, opens)        one pass over the env stream: routes for views() and page opens
-                                                       for actions.py
+    signals(con, session_id) -> (routes, opens, resumed)   one pass over the env stream: routes for views(), page
+                                                       opens for actions.py, and the page views the session began on
+                                                       while they were open already (session.py's page loads)
     views(con, session_id, routes=None) -> {page view: [Address]}   each page view's address and its later ones, oldest
                                                        first; None: the session's own address (cake 0.3.4)
     Visit(views, found, epoch)                         found: actions.recorded()
@@ -32,6 +34,7 @@ from collections import namedtuple
 
 from agentcake import addresses, streams, web_time
 from agentcake.api import visits
+from agentcake.datafiles import sizes
 
 # An address of a page view: when cake.js first recorded or sent it (epoch ms on the events' clock; None when no
 # signal or batch says) and its path and query.
@@ -43,18 +46,26 @@ OPEN = "open"  # the kind of the action that opens a page (actions.py)
 HUMAN, AGENT, UNSURE = "human", "agent", "unsure"  # who took an action (a segment's actor)
 HUMAN_AGENT, UNKNOWN = "human_agent", "unknown"  # who acted on a page, as the session categories name it
 ROOT = "/"  # protocol: the path of an address without one
+# protocol: cake.js's record of a tab session that began on a page already open (session.js rotate(): idle, max, reset,
+# another tab); a page load begins its session with its page record instead
+RESUMED = web_time.SCRIPT["session"]["record"]
 
 
 def signals(con, session_id):
-    """(routes, opens) from one pass over the session's env stream: routes is {page view: [(t, ty, path)]} for
-    page/path records with a non-empty path; opens is [(t, page view)] for page records with a timestamp."""
-    routes, opens = {}, []
-    page_mark, path_mark = f'"{web_time.PAGE}"', f'"{web_time.PATH}"'
+    """(routes, opens, resumed) from one pass over the session's env stream: routes is {page view: [(t, ty, path)]}
+    for page/path records with a non-empty path; opens is [(t, page view)] for page records with a timestamp; resumed
+    is {page view} for the page views this tab session began on while they were open already (RESUMED records)."""
+    routes, opens, resumed = {}, [], set()
+    marks = (f'"{web_time.PAGE}"', f'"{web_time.PATH}"', f'"{RESUMED}"')
     for ts, _, text, pv in streams.read_events(con, session_id, [web_time.SIGNALS], with_page=True):
-        if page_mark not in text and path_mark not in text:
+        if not any(mark in text for mark in marks):
             continue
         record = json.loads(text)
         ty = record.get("ty")
+        if ty == RESUMED:
+            if pv is not None:
+                resumed.add(pv)
+            continue
         if ty == web_time.PAGE and record.get("t") is not None:
             opens.append((record["t"], pv))
         if pv is None or ty not in (web_time.PAGE, web_time.PATH):
@@ -65,7 +76,7 @@ def signals(con, session_id):
         when = _signal_time(record.get("t"), ts)
         if when is not None:
             routes.setdefault(pv, []).append((when, ty, raw_path))
-    return routes, opens
+    return routes, opens, resumed
 
 
 def views(con, session_id, routes=None):
@@ -105,7 +116,10 @@ def _norm_signal(raw):
 
 
 def _norm_batch(raw):
-    """(full path and query, bare pathname) for a batch's URL; invalid URLs stay literal."""
+    """(full path and query, bare pathname) for a batch's URL, as visits.page_path() reads a session's: an empty one is
+    the root; invalid URLs stay literal."""
+    if not raw:
+        return ROOT, ROOT
     parts = addresses.split(raw)
     if parts is None:
         return raw, raw
@@ -114,7 +128,10 @@ def _norm_batch(raw):
 
 
 def _merge_view(signals, batches):
-    """Merge one page view's env page/path signals and batch URLs into oldest-first Addresses."""
+    """Merge one page view's env page/path signals and batch URLs into oldest-first Addresses. A batch URL as long as
+    the collector keeps one (sizes.json max_chars.url) and without a query may have been cut inside its pathname: it
+    stands for the page open then when that page's pathname begins with its own."""
+    cap = sizes()["max_chars"]["url"]
     entries, untimed_enrich, batch_slice = [], None, batches
     if batches and batches[0][0] is None:
         full0, base0 = _norm_batch(batches[0][1])
@@ -133,12 +150,12 @@ def _merge_view(signals, batches):
     events = []
     for order, (t, ty, raw) in enumerate(signals):
         full, base = _norm_signal(raw)
-        events.append(((t, ty != web_time.PAGE, False, order), ty, full, base))
+        events.append(((t, ty != web_time.PAGE, False, order), ty, full, base, False))
     for index, (t, raw) in enumerate(batch_slice):
         if t is not None:
             full, base = _norm_batch(raw)
-            events.append(((t, True, True, index), None, full, base))
-    for (t, _, _, _), ty, full, base in sorted(events, key=lambda item: item[0]):
+            events.append(((t, True, True, index), None, full, base, len(raw) >= cap and "?" not in raw))
+    for (t, _, _, _), ty, full, base, cut in sorted(events, key=lambda item: item[0]):
         if ty is not None:
             if not entries or entries[-1]["base"] != base:
                 entries.append({"t": t, "path": full, "base": base, "confirmed": False})
@@ -147,6 +164,8 @@ def _merge_view(signals, batches):
                     entries[0]["path"], entries[0]["confirmed"], untimed_enrich = untimed_enrich[0], True, None
         elif not entries:
             entries.append({"t": t, "path": full, "base": base, "confirmed": True})
+        elif cut and entries[-1]["base"] != base and entries[-1]["base"].startswith(base):
+            entries[-1]["confirmed"] = True  # the open page, its address cut short
         elif not entries[-1]["confirmed"] and entries[-1]["base"] == base:
             entries[-1]["path"], entries[-1]["confirmed"] = full, True
         elif entries[-1]["path"] != full:

@@ -33,12 +33,19 @@ class InstallTrials(unittest.TestCase):
         owner in English, changed an approved plan or set out to create the owner's server, skipped the visitors
         question for a live website and never said when to deploy a trial's changes. INSTALL.md says each where the
         agent reads it (the server and anything else that costs money only once the owner approves its costs); step 5
-        and each of its branches open with the rule for changing an approved plan, in bold."""
+        and each of its branches open with the rule for changing an approved plan, in bold. The install trial with the
+        real Claude Code on 0.6.4's candidates (two runs of three): the agent asked how it would add the DNS record (the
+        signed-in browser or guidance); how each task is done is part of what step 4 proposes, not a question of
+        step 3."""
         for name, words in (
                 ("How to work", "This includes the updates that you write between commands."),
                 ("Step 1. Review the website and this computer",
                  "An empty folder means that there's no website code on this computer to change."),
-                ("Step 3. Ask your questions", f"{VISITORS_RULE} Ask only about the details in this table. | Detail |"),
+                ("Step 3. Ask your questions", f"{VISITORS_RULE} Ask only about the details in this table. How you'll do "
+                 "each task, such as adding a DNS record with your browser tool or with step-by-step guidance, is part "
+                 "of your plan in step 4, not a question. | Detail |"),
+                ("Step 4. Propose a plan", "| How each task is done | The DNS record in the browser where the site owner "
+                 "is signed in to Cloudflare, or step-by-step guidance |"),
                 ("Step 4. Propose a plan", "List these defaults in your plan instead of asking about them."),
                 ("Step 4. Propose a plan", "| CloudFront cache | Invalidation after deployment |"),
                 ("Step 4. Propose a plan", "| Docker installation | With `sudo` |"),

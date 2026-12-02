@@ -44,7 +44,8 @@
   },
   "overrides": {
     "@ts-morph/common": {
-      "minimatch": "11.0.4"
-    }
+      "minimatch": "11.0.9"
+    },
+    "cross-spawn": "7.1.2"
   }
 }

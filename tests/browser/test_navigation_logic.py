@@ -204,6 +204,41 @@ class NavigationLogic(unittest.TestCase):
         self.assertGreater(paths[0]["t"], nav_click_t)
         self.assertGreater(paths[1]["t"], later["buyClickT"])
 
+    def test_a_route_seen_in_the_tick_of_the_click_that_started_it_comes_after_the_click(self):
+        case = self.cases["same_tick"]
+        self.assertEqual(case["faults"], [])
+        self.assertEqual(len(case["batches"]), 1)
+        batch = case["batches"][0]
+        paths = path_records(batch)
+        clicks = [r for r in batch["r"] if r["ty"] == "click"]
+        self.assertEqual([r["t"] for r in clicks], [case["clickT"]])
+        self.assertEqual(len(paths), 1)
+        self.assertEqual(paths[0]["p"], "/app")
+        self.assertGreater(paths[0]["t"], case["clickT"])  # the server puts an action at a route's time on that route
+        # one clock step (an epoch-ms float holds 0.1 ms to about 0.0002 ms)
+        self.assertAlmostEqual(paths[0]["t"] - case["clickT"], case["step"], places=3)
+        # a batch made in that tick carries the new address: it is never timed before its path record
+        self.assertGreaterEqual(batch["t"], paths[0]["t"])
+
+    def test_two_routes_seen_in_the_tick_of_one_click_keep_their_order(self):
+        case = self.cases["two_routes_same_tick"]
+        self.assertEqual(case["faults"], [])
+        batch = case["batches"][0]
+        paths = [(r["p"], r["t"]) for r in path_records(batch)]
+        self.assertEqual([p for p, _ in paths], ["/b", "/c"])
+        self.assertGreater(paths[0][1], case["clickT"])
+        self.assertGreaterEqual(paths[1][1], paths[0][1])
+        self.assertGreaterEqual(batch["t"], paths[1][1])
+
+    def test_a_record_not_kept_leaves_the_session_batch_address_of_the_last_kept_one(self):
+        case = self.cases["dropped_record_url"]
+        self.assertEqual(case["faults"], [])
+        self.assertEqual(len(case["batches"]), 1)
+        batch = case["batches"][0]
+        self.assertEqual([r["ty"] for r in batch["r"]], ["click"])
+        self.assertEqual(batch["e"], [])
+        self.assertEqual(batch["u"], "https://shop.example/search?q=one")
+
 
 if __name__ == "__main__":
     unittest.main()

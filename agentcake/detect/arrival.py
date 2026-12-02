@@ -4,6 +4,11 @@ reads it, with raw input and a mouse only.
 
     judge(events, params) -> {"movements", "fast", "share", "holds", "span"} or None
     end_shares(events, params) -> [(start_ms, press_ms, end_share)] for each aimed movement
+    aimed_paths(events, params) -> (press_ms, [(t, x, y), ...]) for each aimed movement, one at a time
+    place(record) -> (x, y) of a pointer record, or None when it names no place in numbers
+    mouse_click_times(events) -> the times of the mouse's clicks, in order
+    click_after(press_ms, presses, click_times) -> the time of the click a press made, else the press's
+(approach_speed.py reads the last four too.)
 
 An aimed movement is the pointer's path before a mouse button goes down: its moves back to the first pause of join_ms
 or more, the last move at most press_within_ms before the press, at least min_samples moves and min_px from where it
@@ -28,29 +33,63 @@ looser value of either number (6 fast arrivals, or a share of 0.4).
 import bisect
 import math
 
+from agentcake.detect import clicks
+
 
 def end_shares(events, params):
     """(first move, press, end share) of each aimed movement that has an end share, in time order."""
-    moves = [(e["t"], e["cx"], e["cy"]) for e in events if e.get("ty") == "mousemove" and e.get("cx") is not None]
-    presses = [e["t"] for e in events if e.get("ty") == "mousedown"]
-    out, j, last_used = [], 0, None
-    for press in presses:
-        while j < len(moves) and moves[j][0] <= press:
-            j += 1
-        end = j - 1
-        if end < 0 or end == last_used or press - moves[end][0] > params["press_within_ms"]:
+    out = []
+    for press, path in aimed_paths(events, params):
+        if len(path) < params["min_samples"]:
             continue
-        last_used = end
-        start = end
-        while start > 0 and moves[start][0] - moves[start - 1][0] < params["join_ms"]:
-            start -= 1
-        path = moves[start:end + 1]
-        if len(path) < params["min_samples"] or math.dist(path[0][1:], path[-1][1:]) < params["min_px"]:
+        path = _moments(path)  # its distance as the grid reads it: where the pointer was at each moment
+        if math.dist(path[0][1:], path[-1][1:]) < params["min_px"]:
             continue
         share = _end_share(path, params)
         if share is not None:
             out.append((path[0][0], press, share))
     return out
+
+
+def aimed_paths(events, params):
+    """(press, path) of each aimed movement, in time order, one at a time (see the module docstring): the mouse moves
+    dispatched before a press back to the first pause of join_ms or more, the last one at most press_within_ms before
+    it; a press with no new move since the last one has none, and the moves are the press's own page view's (another
+    page's places are another document's). A path is [(t, x, y), ...]; a move without a place has none."""
+    events = sorted(events, key=lambda e: e["t"])  # a moment's events stay in the order they came
+    placed = [(index, (e["t"], *at)) for index, e in enumerate(events)
+              if e.get("ty") == "mousemove" and (at := place(e)) is not None]
+    came, moves = [index for index, _ in placed], [move for _, move in placed]
+    pages = [events[index].get("pg") for index in came]
+    presses = [(e["t"], index) for index, e in enumerate(events) if e.get("ty") == "mousedown"]
+    j, last_used = 0, None
+    for press, pressed in presses:
+        while j < len(moves) and came[j] < pressed:  # the moves dispatched before the press
+            j += 1
+        end, page = j - 1, events[pressed].get("pg")
+        if end < 0 or end == last_used or press - moves[end][0] > params["press_within_ms"] or pages[end] != page:
+            continue
+        last_used = end
+        start = end
+        while start > 0 and moves[start][0] - moves[start - 1][0] < params["join_ms"] and pages[start - 1] == page:
+            start -= 1
+        yield press, moves[start:end + 1]
+
+
+def place(record):
+    """(x, y) of a pointer record that names its place with two numbers a float holds, else None (anything may post to
+    collect)."""
+    at = (record.get("cx"), record.get("cy"))
+    return at if all(_coordinate(v) for v in at) else None
+
+
+def _coordinate(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an integer too large for a float
+        return False
 
 
 def judge(events, params):
@@ -63,10 +102,9 @@ def judge(events, params):
     share = sum(fast) / len(found)
     first, last = _densest(fast, 1 - params["fast_share_at_least"], -params["fast_share_at_least"])
     presses = sorted(e["t"] for e in events if e.get("ty") == "mousedown")
-    clicks = sorted(e["t"] for e in events if e.get("ty") == "click")
     return {"movements": len(found), "fast": sum(fast), "share": share,
             "holds": sum(fast) >= params["min_fast"] and share >= params["fast_share_at_least"],
-            "span": [found[first][0], _click_after(found[last][1], presses, clicks)]}
+            "span": [found[first][0], click_after(found[last][1], presses, mouse_click_times(events))]}
 
 
 def _densest(fast, fast_weight, slow_weight):
@@ -83,13 +121,19 @@ def _densest(fast, fast_weight, slow_weight):
     return best_at
 
 
-def _click_after(press, presses, clicks):
+def mouse_click_times(events):
+    """The times of the clicks a mouse made, in order (clicks.mouse_click(): not the keyboard's, a finger's or a
+    pen's): what click_after() pairs a press with."""
+    return sorted(e["t"] for e in events if e.get("ty") == "click" and clicks.mouse_click(e))
+
+
+def click_after(press, presses, click_times):
     """The time of the click a press made: the first click from the press on, before the next press (the press's own
     time when it made none, as a drag does)."""
     after = bisect.bisect_right(presses, press)
     next_press = presses[after] if after < len(presses) else math.inf
-    i = bisect.bisect_left(clicks, press)
-    return clicks[i] if i < len(clicks) and clicks[i] < next_press else press
+    i = bisect.bisect_left(click_times, press)
+    return click_times[i] if i < len(click_times) and click_times[i] < next_press else press
 
 
 def _end_share(path, params):
@@ -101,8 +145,17 @@ def _end_share(path, params):
     return sum(last) / len(last) / max(steps)
 
 
+def _moments(path):
+    """The path with one place a millisecond: of moves stamped one millisecond, the last dispatched is where the
+    pointer was then."""
+    return [move for k, move in enumerate(path) if k + 1 == len(path) or path[k + 1][0] != move[0]]
+
+
 def _on_grid(path, grid_ms):
-    """The path's positions every grid_ms from its first move to its last, linearly interpolated."""
+    """The path's positions every grid_ms from its first move to its last, linearly interpolated (_moments())."""
+    path = _moments(path)
+    if len(path) <= 1:  # one moment only: no grid (_end_share reads too few steps)
+        return []
     out, i, n = [], 0, 0
     t0, t1 = path[0][0], path[-1][0]
     while t0 + n * grid_ms <= t1:

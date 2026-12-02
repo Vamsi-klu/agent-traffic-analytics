@@ -7,13 +7,15 @@ detectDeviceType, MIT), transcribed into data/devices.json, which says how a rul
 records is read: the User-Agent of the session's uploads, and from the page's environment record (env, optional) the
 vendor, the platform of the client hints, the touch points, the screen and the pixel ratio, which PostHog reads to tell
 an Android tablet from a phone when the User-Agent names no device. A value no rule names is "" (the tables show it as
-not set, as PostHog does).
+not set, as PostHog does). A value of another shape than cake.js sends (the environment record holds what the page
+reported) is read as not recorded (detect/shapes.py).
 """
 import functools
 import re
 from collections import namedtuple
 
 from agentcake.datafiles import load
+from agentcake.detect.shapes import count, object_of
 
 Device = namedtuple("Device", "browser os device_type")
 RULES = "data/devices.json"
@@ -47,11 +49,11 @@ def device_type(user_agent, env=None):
             return kind
     if device:
         return data["any_device_type"]
-    env = env or {}
-    platform = (env.get("uaData") or {}).get("platform")
-    if platform == data["android_platform"] and (env.get("maxTouchPoints") or 0) > 0:
-        screen = env.get("screen") or {}
-        short_side = min(screen.get("w") or 0, screen.get("h") or 0) / (env.get("dpr") or 1)
+    env = object_of(env)
+    platform = object_of(env.get("uaData")).get("platform")
+    if platform == data["android_platform"] and count(env.get("maxTouchPoints")) > 0:
+        screen = object_of(env.get("screen"))
+        short_side = min(count(screen.get("w")), count(screen.get("h"))) / (count(env.get("dpr")) or 1)
         return data["tablet_type"] if short_side >= data["tablet_short_side_dp"] else data["any_device_type"]
     return data["no_device_type"]
 
@@ -64,8 +66,8 @@ def _from_user_agent(user_agent, vendor):
 
 def describe(user_agent, env=None):
     """The Device of a session (see the module docstring); every field "" without a User-Agent."""
-    if not user_agent:
+    if not isinstance(user_agent, str) or not user_agent:
         return Device("", "", "")
-    env = env or {}
-    browser, system = _from_user_agent(user_agent, env.get("vendor") or "")
+    vendor = object_of(env).get("vendor")
+    browser, system = _from_user_agent(user_agent, vendor if isinstance(vendor, str) else "")
     return Device(browser, system, device_type(user_agent, env))

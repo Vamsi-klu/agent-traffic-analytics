@@ -29,7 +29,9 @@
     "families": {
       "phone_or_tablet": "A computer passing as a phone or tablet. Each rule reads only a page whose user agent names an iPhone, iPad, iPod or Android device, so no desktop page is read. A developer's device emulation and user-agent switchers make all of them hold at once, so together they are one kind of evidence.",
       "software_or_chromium": "A browser that draws in software (SwiftShader) or reports only the Chromium brand. A person's virtual machine without a GPU that runs a Linux distribution's Chromium makes them hold at once, and opening DevTools adds the DevTools-protocol leak, so together they are one kind of evidence.",
-      "injected_pointer": "Signs that the mouse input on a page came through the DevTools protocol. Each rule reads only a page of Chrome's engine on a Mac, Windows or Linux computer. A program that sends input that way moves the pointer to a spot and presses there with a pressure of 0, usually at whole pixels, so both rules can hold at once and together they are one kind of evidence. The pressure rule asks that every press, at 2 or more different spots, came at the spot of the pointer's last move: clicks that assistive tools make through Chrome's accessibility interface also report 0 but don't move the pointer. A remote browser or a person who controls a browser through the DevTools protocol leaves the traces of that setup too, and a site's own markup and scripts can leave look-alike traces, so those don't count with it. The whole-pixel rule is weak: it goes into the reasons only."
+      "injected_pointer": "Signs that the mouse input on a page came through the DevTools protocol. Each rule reads only a page of Chrome's engine on a Mac, Windows or Linux computer. A program that sends input that way moves the pointer to a spot and presses there with a pressure of 0, usually at whole pixels, so both rules can hold at once and together they are one kind of evidence. The pressure rule asks that every press, at 2 or more different spots, came at the spot of the pointer's last move: clicks that assistive tools make through Chrome's accessibility interface also report 0 but don't move the pointer. A remote browser or a person who controls a browser through the DevTools protocol leaves the traces of that setup too, and a site's own markup and scripts can leave look-alike traces, so those don't count with it. The whole-pixel rule is weak: it goes into the reasons only.",
+      "ua_switcher": "A user-agent switcher. An extension that changes the browser's user agent makes the page's platform disagree with it, and the page's workers report the browser's own, so both rules hold at once: together they are one kind of evidence (the owner's O10 (b)).",
+      "fingerprint_spoofer": "A fingerprint spoofer. A privacy extension that fakes the plugin list makes BotD's plugin and MIME-type checks fail together, so they are one kind of evidence (the owner's O10 (b))."
     }
   },
   "source_refs": {
@@ -48,7 +50,7 @@
     "recorder": "AgentCake's recorder sessions of 2026-11-13 to 2026-11-16 (ours): a person's own visits to its test shop in Chrome on a Mac, and agent products' runs there (Claude in Chrome, the Codex in-app browser and its computer use, Antigravity's browser, ChatGPT for Chrome), recorded with the lab's raw.js"
   },
   "signals": {
-    "network_headers": ["user-agent", "sec-ch-ua", "accept-language", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest"],
+    "network_headers": ["user-agent", "sec-ch-ua", "accept-language", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-user", "sec-fetch-dest", "sec-purpose"],
     "hidden_input": {"events": ["pointerdown", "keydown", "wheel", "input"], "pointer": "pointerdown"},
     "pointer_input": {"events": ["pointermove", "pointerdown", "pointerup", "pointerover"], "move": "pointermove", "press": "pointerdown", "pointer_type": "mouse"},
     "script_settings": ["hook_dom"],
@@ -122,7 +124,26 @@
       "collisions": "Same as env.auto.headless-ua."
     },
     {
-      "id": "env.auto.collect-no-accept-language", "layer": "env", "kind": "automation", "half": "collector", "scope": "session", "strength": "hard", "enabled": true,
+      "id": "env.auto.referrer-on-direct-open", "layer": "env", "kind": "automation", "half": "server", "scope": "page", "strength": "soft", "enabled": true,
+      "title": "The page shows signs that a program opened it.",
+      "detail": "The page request says that the browser opened the address itself, as it does for a typed address or a bookmark, and wasn't a prefetch or a prerender. But the page reports a referrer, such as a search engine. A click from another site usually says cross-site.",
+      "match": {"all": [
+        {"path": "nav.headers.sec-fetch-site", "eq": "none"},
+        {"path": "nav.headers.sec-fetch-mode", "eq": "navigate"},
+        {"path": "nav.headers.sec-purpose", "eq": null},
+        {"not": {"path": "auto.docInterception.deliveryType", "eq": "navigational-prefetch"}},
+        {"path": "env.referringDomain", "regex": "."},
+        {"path": "env.uaData.mobile", "eq": false},
+        {"path": "env.maxTouchPoints", "eq": 0}
+      ]},
+      "report": ["env.referringDomain"],
+      "grade": "measured", "date": "2026-11-30",
+      "evidence": "Chrome for Testing 1228, 2026-11-30: a click from another site says cross-site and keeps the referrer; a reload, back, forward and a tab restored after a restart keep what the first request said; a typed address and its reload say none with no referrer; a page a search page prefetched with speculation rules says none and has the search page as its referrer, but its request carries Sec-Purpose: prefetch and the page reports the navigational-prefetch delivery type; only a page the DevTools protocol opened with a referrer (Playwright's goto with referer) says none, has one and is neither. Chrome's documentation (developer.chrome.com, Prerender pages; Private prefetch proxy): prerendered pages send Sec-Purpose: prefetch;prerender, speculation-rules prefetches prefetch, the private prefetch proxy prefetch;anonymous-client-ip, and an address-bar navigation, prerendered or not, has a blank referrer; MDN (Sec-Fetch-Site): none is a user-originated operation (the address bar, a bookmark, a dropped file). Test shop 2026-11-30: the first page of both tabs of an Instinct session (one session). None of AgentCake's other 870 page views with a server half but 4 of its own test runs of a program that sets a referrer: 799 in AgentCake's data folders, and 71 more on the test shop up to 2026-11-30 (people, Grok Bot and other visitors).",
+      "sources": ["lab", "runs"],
+      "collisions": "Soft: it counts only with another trace that is not weak, or with agent behaviour. Untested: a link opened from a browser's side panel, such as Edge's Copilot and Bing sidebar or Chrome's side panel; a desktop app that embeds Chromium and opens links with a referrer of its own; an extension that opens pages with one; a front door that forwards Sec-Fetch-Site but drops Sec-Purpose, on a page a search engine prefetched in a browser that does not report the delivery type. Left out: phones, tablets and computers with a touch screen (maxTouchPoints above 0), where Chrome opens Discover articles and links an app hands to Custom Tabs itself and may give them a referrer (untested); and browsers without userAgentData (Safari, Firefox). Needs the site's server half (the server middleware's token, which keeps Sec-Purpose) on the page: no log format records Sec-Purpose, so a page request from an imported log leaves the rule unknown."
+    },
+    {
+      "id": "env.auto.collect-no-accept-language", "layer": "env", "kind": "automation", "half": "collector", "scope": "session", "strength": "weak", "enabled": true,
       "title": "The requests don't include the language header that browsers usually send.",
       "detail": "None of the requests from cake.js include an Accept-Language header. The requests have the same User-Agent as the page and include the browser's Sec-Fetch-Mode header. This is typical of chrome-headless-shell.",
       "match": {"all": [{"path": "collect.requests", "gte": 1}, {"path": "collect.headers.accept-language.present", "eq": 0}, {"path": "collect.ua_as_page", "eq": true}, {"path": "collect.headers.sec-fetch-mode.present", "gte": 1}]},
@@ -186,13 +207,13 @@
     {
       "id": "env.auto.playwright-globals", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
       "title": "The page contains signs of Playwright, an automation tool.",
-      "detail": "The page has the __pwInitScripts and __playwright__binding__ global variables, which Playwright adds.",
-      "match": {"path": "auto.globals.playwright_globals", "nonempty": true},
+      "detail": "The page has global variables that Playwright, or a tool that drives it, adds: {found}.",
+      "match": {"some": "auto.globals.playwright_globals", "where": {"in": ["__pwInitScripts", "__playwright__binding__", "__playwright__binding__controller__", "__codexPlaywrightInjected"]}},
       "names": "playwright",
-      "grade": "source", "date": "2026-11-09",
-      "evidence": "rebrowser pwInitScripts. Playwright 1.64 left none in the lab (0 of 22 sessions), so this catches older or other Playwright builds only.",
-      "sources": ["rebrowser:pwInitScripts", "audit:sig-026", "lab"],
-      "collisions": "None known; a page's own variable named like playwright... would match."
+      "grade": "source", "date": "2026-12-02",
+      "evidence": "Only these names count (cake.js reports every window global with Playwright in its name). Playwright's own: __pwInitScripts (rebrowser pwInitScripts), __playwright__binding__ and __playwright__binding__controller__ (its page bindings, in its source); and __codexPlaywrightInjected, which OpenAI's agents add when they drive Playwright (in our recordings Codex, Codex's computer use and ChatGPT's extension). In all our data (2026-12-02) no other name was reported: __pwInitScripts with __playwright__binding__ on 135 stored sessions, __codexPlaywrightInjected on 116 (98 recorder agent runs, 4 site agent sessions, 14 stored sessions), none on a person's session. Playwright 1.64 left none in the lab (0 of 22 sessions), so this catches older or other Playwright builds only.",
+      "sources": ["rebrowser:pwInitScripts", "playwright", "audit:sig-026", "lab", "recorder", "runs"],
+      "collisions": "None known: a page's own variable with Playwright in its name (window.playwrightBiography), which cake.js reports too, is none of these names."
     },
     {
       "id": "env.auto.puppeteer-globals", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
@@ -218,18 +239,18 @@
     {
       "id": "env.auto.selenium-globals", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
       "title": "The page contains signs of Selenium or ChromeDriver automation.",
-      "detail": "The page has variables that Selenium or ChromeDriver adds: cdc_, $wdc_, __webdriver_*, and __selenium_*.",
+      "detail": "The page has variables that Selenium or ChromeDriver adds.",
       "match": {"any": [
-        {"path": "auto.globals.selenium_cdc", "nonempty": true},
+        {"some": "auto.globals.selenium_cdc", "where": {"in": ["cdc_adoQpoasnfa76pfcZLmcfl_Array", "cdc_adoQpoasnfa76pfcZLmcfl_JSON", "cdc_adoQpoasnfa76pfcZLmcfl_Object", "cdc_adoQpoasnfa76pfcZLmcfl_Promise", "cdc_adoQpoasnfa76pfcZLmcfl_Proxy", "cdc_adoQpoasnfa76pfcZLmcfl_Symbol", "cdc_adoQpoasnfa76pfcZLmcfl_Window", "$cdc_asdjflasutopfhvcZLmcf", "$cdc_asdjflasutopfhvcZLmcfl_", "__selenium_evaluate", "selenium-evaluate", "__selenium_unwrapped", "__webdriver_evaluate", "__webdriver_unwrapped", "__webdriver_script_fn", "__webdriver_script_func", "__webdriver_script_function", "__driver_evaluate", "__driver_unwrapped", "__fxdriver_evaluate", "__fxdriver_unwrapped", "__$webdriverAsyncExecutor"]}},
         {"some": "auto.globals.botd_props", "where": {"in": ["selenium", "webdriver"]}},
         {"path": "botd.detections.detectDocumentAttributes.bot", "eq": true},
-        {"all": [{"path": "botd.detections.detectDistinctiveProperties.bot", "eq": true}, {"path": "botd.detections.detectDistinctiveProperties.botKind", "in": ["selenium", "webdriver"]}]}
+        {"all": [{"path": "botd.detections.detectDistinctiveProperties.bot", "eq": true}, {"path": "botd.detections.detectDistinctiveProperties.botKind", "eq": "webdriver"}]}
       ]},
       "names": "selenium",
-      "grade": "source", "date": "2026-11-09",
-      "evidence": "BotD distinctive properties and document attributes, the cdc_ pattern from rebrowser. None in the lab (no Selenium run).",
-      "sources": ["BotD:detectDistinctiveProperties", "BotD:detectDocumentAttributes", "audit:sig-026"],
-      "collisions": "None known."
+      "grade": "source", "date": "2026-12-02",
+      "evidence": "BotD distinctive properties and document attributes, ChromeDriver's cdc_ variables (rebrowser). Only names count (cake.js reports globals by patterns, and BotD's Selenium check reads one: three letters, a word, then Array, Promise or Symbol): the seven cdc_adoQpoasnfa76pfcZLmcfl_ globals ChromeDriver adds, which are the only ones in all our data (2026-12-02: 50 self-collected agent runs, 52 stored sessions, 1 more recorder session, none on a person's session), and the document variables BotD 2.0.0 lists for Selenium and WebDriver, from cake.js's list or BotD's own WebDriver check. None in the lab (no Selenium run).",
+      "sources": ["BotD:detectDistinctiveProperties", "BotD:detectDocumentAttributes", "rebrowser", "audit:sig-026", "runs"],
+      "collisions": "None known: a page's own variable shaped like ChromeDriver's (abc_cache_Array) or with driver in its name, which cake.js and BotD read as Selenium's, is none of these names."
     },
     {
       "id": "env.auto.legacy-automation-globals", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
@@ -316,7 +337,8 @@
       "match": {"all": [
         {"some": "env.uaData.brands", "where": {"path": "brand", "eq": "Chromium"}},
         {"not": {"some": "env.uaData.brands", "where": {"all": [{"not": {"path": "brand", "eq": "Chromium"}}, {"not": {"path": "brand", "regex": "^\\s*Not.A.Brand$"}}]}}},
-        {"path": "env.uaData.mobile", "eq": false}
+        {"path": "env.uaData.mobile", "eq": false},
+        {"not": {"path": "env.uaData.platform", "eq": "Android"}}
       ]},
       "report": ["env.uaData.brands"],
       "grade": "measured", "date": "2026-11-11",
@@ -385,7 +407,7 @@
       "id": "env.auto.main-world-eval-stack", "layer": "env", "kind": "automation", "half": "page", "scope": "page", "strength": "hard", "enabled": false, "setting": "hook_dom",
       "title": "An automation script called browser functions on this page.",
       "detail": "The stack trace of a DOM call includes pptr:, UtilityScript, or __puppeteer_evaluation_script__.",
-      "match": {"some": "auto.hookHits", "where": {"any": [{"path": "pptr", "eq": true}, {"path": "utilityScript", "eq": true}, {"path": "puppeteerEval", "eq": true}]}},
+      "match": {"all": [{"some": "auto.hookHits", "where": {"any": [{"path": "pptr", "eq": true}, {"path": "utilityScript", "eq": true}, {"path": "puppeteerEval", "eq": true}]}}, {"any": [{"some": "auto.hookHits", "where": {"all": [{"any": [{"path": "pptr", "eq": true}, {"path": "puppeteerEval", "eq": true}]}, {"path": "pptrFrame", "eq": true}]}}, {"some": "auto.hookHits", "where": {"all": [{"path": "utilityScript", "eq": true}, {"path": "utilityScriptFrame", "eq": true}]}}]}]},
       "grade": "measured", "date": "2026-11-09",
       "evidence": "Lab 2026-11-09: Playwright's page.evaluate clicks (V12) left UtilityScript in the stack of the hooked querySelector. Off by default: cake.js must wrap the site's own DOM methods to see it.",
       "sources": ["rebrowser:mainWorldExecution", "rebrowser:sourceUrlLeak", "audit:sig-051", "lab"],
@@ -533,7 +555,7 @@
       "collisions": "User-agent switcher extensions."
     },
     {
-      "id": "env.spoof.mimetypes-inconsistent", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
+      "id": "env.spoof.mimetypes-inconsistent", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true, "family": "fingerprint_spoofer",
       "title": "The browser's list of file types has an unexpected structure.",
       "detail": "The navigator.mimeTypes list has a structure that this browser doesn't normally produce.",
       "match": {"path": "botd.detections.detectMimeTypesConsistent.bot", "eq": true},
@@ -553,7 +575,7 @@
       "collisions": "User-agent switcher extensions."
     },
     {
-      "id": "env.spoof.plugins-array-fake", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
+      "id": "env.spoof.plugins-array-fake", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true, "family": "fingerprint_spoofer",
       "title": "The browser's plugin list has an unexpected structure.",
       "detail": "The navigator.plugins list isn't a genuine PluginArray object.",
       "match": {"path": "botd.detections.detectPluginsArray.bot", "eq": true},
@@ -563,7 +585,7 @@
       "collisions": "Fingerprint-spoofing extensions."
     },
     {
-      "id": "env.spoof.worker-mismatch", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
+      "id": "env.spoof.worker-mismatch", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true, "family": "ua_switcher",
       "title": "The page and a background script report different browser details.",
       "detail": "A web worker reports a different user agent, platform, or brand list than the page.",
       "match": {"any": [
@@ -595,7 +617,7 @@
       "collisions": "Fingerprint-spoofing and privacy extensions wrap the same functions (rebrowser)."
     },
     {
-      "id": "env.spoof.ua-platform-mismatch", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
+      "id": "env.spoof.ua-platform-mismatch", "layer": "env", "kind": "spoofing", "half": "page", "scope": "page", "strength": "soft", "enabled": true, "family": "ua_switcher",
       "title": "The browser reports conflicting operating system details.",
       "detail": "The operating system in the user agent doesn't match navigator.platform.",
       "match": {"any": [
@@ -819,6 +841,29 @@
       "collisions": "Untested: a credential or CAPTCHA extension that wraps the same methods, or a person on the same remote desktop."
     },
     {
+      "id": "env.cloud.instinct-computer", "layer": "env", "kind": "cloud_host", "half": "page", "scope": "page", "strength": "weak", "enabled": true,
+      "form": "cloud_browser",
+      "title": "The browser matches Instinct's cloud computer in AgentCake's own recording.",
+      "detail": "The browser runs on Linux x86_64 with Chrome 139+ and SwiftShader's Subzero renderer. Its brand list includes Google Chrome. Its screen is 1920 x 1080 with 1048 pixels of height available, and it reports 4 processor cores and 8 GB of memory.",
+      "match": {"all": [
+        {"path": "env.platform", "eq": "Linux x86_64"},
+        {"path": "env.userAgent", "number": "\\bChrome/([0-9]+)", "gte": 139},
+        {"path": "env.webgl.renderer", "regex": "SwiftShader Device \\(Subzero\\)"},
+        {"some": "env.uaData.brands", "where": {"path": "brand", "eq": "Google Chrome"}},
+        {"path": "env.screen.w", "eq": 1920},
+        {"path": "env.screen.h", "eq": 1080},
+        {"path": "env.screen.ah", "eq": 1048},
+        {"path": "env.hardwareConcurrency", "eq": 4},
+        {"path": "env.deviceMemory", "eq": 8}
+      ]},
+      "suggests": "instinct",
+      "report": ["env.webgl.renderer", "env.screen"],
+      "grade": "measured", "date": "2026-11-30",
+      "evidence": "Test shop 2026-11-30: both tabs of one Instinct session (Chrome 156; fonts Ubuntu, Cambria, DejaVu Sans and Liberation Sans; languages en-US, en). botscent's Instinct reasons were absent although its probes ran on every page. None of AgentCake's other sessions: of 9,369 with an environment record in AgentCake's data folders, 582 run Linux with SwiftShader's Subzero renderer and the Google Chrome brand, none on a 1920 x 1080 screen; on the test shop, Grok Bot's computer reports 1920 x 1200, 6 cores and 16 GB, and Muse's cloud browser the LLVM renderer without the Google Chrome brand. One session only: the 4 cores and 8 GB are common, and so is the screen.",
+      "sources": ["runs"],
+      "collisions": "Another cloud agent on the same kind of machine (Linux, Google Chrome, no GPU, 1920 x 1080, 4 cores, 8 GB) would be named Instinct: none in AgentCake's data. A person on such a machine: weak and name-only, so it never makes an agent and only names an agent the other layers found when nothing else names it. When Instinct changes its machine, it names nothing."
+    },
+    {
       "id": "env.product.codex-browser", "layer": "env", "kind": "product", "half": "page", "scope": "page", "strength": "hard", "enabled": true,
       "title": "The page is open in the Codex in-app browser.",
       "detail": "The Codex in-app browser has 3 known signs: its prompt shape, an empty keyboard layout, and an overlay. This page shows 2 of them.",
@@ -907,7 +952,7 @@
       "collisions": "VPN and Cloudflare WARP users, and people browsing from a company cloud desktop. A datacenter IP never makes a Bot on its own."
     },
     {
-      "id": "env.ext.closed-shadow-host", "layer": "env", "kind": "extension", "half": "page", "scope": "page", "strength": "soft", "enabled": true,
+      "id": "env.ext.closed-shadow-host", "layer": "env", "kind": "extension", "half": "page", "scope": "page", "strength": "weak", "enabled": true,
       "title": "A browser extension added an element to the page.",
       "detail": "An element with a closed shadow root was added under <body>. It's a <div> with no attributes and display: contents.",
       "match": {"some": "dom_add", "where": {"all": [
@@ -921,7 +966,7 @@
       "grade": "measured", "date": "2026-11-11",
       "evidence": "Lab 2026-11-11: Claude in Chrome 1.0.106 added it to 13 of 13 pages the DOM watch covered (4 of 4 sessions); 0 of the Playwright pages; a script-added plain <div> (display block, motest-01) does not match.",
       "sources": ["audit:sig-045", "lab"],
-      "collisions": "Other extensions that draw into a closed shadow root the same way are untested (no human control with other extensions yet). It says an extension drew on this page, not that it was acting at a given moment."
+      "collisions": "An ordinary element of the same shape matches too, and other extensions that draw into a closed shadow root the same way are untested (no human control with other extensions yet). It says an extension drew on this page, not that it was acting at a given moment. Weak since 0.6.4 (the owner's O9 (b)): it only names Claude in Chrome when another layer found an agent and nothing else names one; as a soft trace, beside the DevTools protocol leak (a person with DevTools open) it made a person an Agent named Claude in Chrome."
     },
     {
       "id": "env.ext.muse-overlay-host", "layer": "env", "kind": "extension", "half": "page", "scope": "page", "strength": "weak", "enabled": true, "form": "extension",

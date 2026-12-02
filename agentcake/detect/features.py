@@ -23,7 +23,8 @@ scroll drivers, src/behavior/scroll.ts and features.ts).
 The features, by group:
 - pointer path (trusted mousemoves): n_move, move_rate (per second), straightness (end-to-end distance / path
   length), speed_cv (spread of the speeds / their mean), jerk_any (1 if the speed ever jumps).
-- clicks: moves_before_click (mousemoves just before; only for clicks a mouse made, mouse_click(), that do not repeat
+- clicks: moves_before_click (mousemoves with a place dispatched just before, those stamped the click's own
+  millisecond too when they came first; only for clicks a mouse made, mouse_click(), that do not repeat
   the previous one in place, approached_clicks()), click_center_norm and click_center_px (distance from the centre of
   the clicked element: 0 in the middle, 1 on a corner; and in pixels), click_lt1px (share under a pixel),
   hover_before_click (a mouseover on the same element just before), down_up_ms (mousedown to click).
@@ -36,7 +37,9 @@ The features, by group:
   button held down, and no release just before), keys_n, input_no_keydown
   (typed text with no keydown just before; only typed text, not a paste, an autofill, a drop or an input method's
   composition, and not in a session where a finger or a pen gave input), key_iv_cv (spread of
-  the gaps between keydowns), key_burst (share of gaps too short for a hand).
+  the gaps between keydowns), key_burst (share of gaps too short for a hand); keys_n and both read the presses only,
+  not a held key's repeats (rp), which come at the keyboard's own pace (cadence.py leaves them out too), and the two
+  are measured only with a clock that can (cadence.fine_clock: Firefox's resistFingerprinting stamps keys alike).
 - page state and timing: untrusted (device events a script dispatched, untrusted_events: a button, a key, the
   pointer, the wheel or a finger), no_focus (of the clicks, keys and typed text, no_focus_events: a person moves the
   pointer over and scrolls a window that is not active, but clicks and types only in one that is), hidden,
@@ -59,7 +62,8 @@ import bisect
 import math
 import statistics
 
-from agentcake.detect import pointer_features, segment
+from agentcake import datafiles
+from agentcake.detect import cadence, pointer_features, segment
 from agentcake.detect.clicks import TOUCH_OR_PEN, mouse_click, repeats_in_place
 from agentcake.units import MS_PER_S
 
@@ -69,8 +73,11 @@ FEATURES =("n_move", "move_rate", "moves_before_click", "click_center_norm", "cl
             "down_up_ms", "pause_before_ms", "key_burst", "click_lt1px", "pressure_zero_click", "screen_offset_jump")
 
 CORNER = math.hypot(1, 1)  # distance from the centre of a box to a corner, in half-sides
-SCRIPTED = 0  # protocol: cake.js's "tr" of an event a script dispatched (Event.isTrusted false)
+SCRIPTED = segment.SCRIPTED
+visitor_events = segment.visitor_events  # the model's input and the visitor's actions (segment.py)
+FINE_CLOCK_MS = datafiles.load("data/behavior_model.json")["cadence"]["fine_clock_ms"]
 TOUCH_EVENTS = frozenset({"touchstart", "touchend"})
+FINGER = "touch"  # protocol: a pointer event's pointerType for a finger
 PRESSES = frozenset({"mousedown", "pointerdown", "touchstart"})  # a button or a finger goes down
 RELEASES = frozenset({"mouseup", "pointerup", "touchend"})  # and comes up again
 
@@ -147,14 +154,18 @@ class SessionIndex:
     def __init__(self, events, params):
         events = visitor_input(sorted(events, key=lambda e: e["t"]))
         self.events, self.params = events, params
-        self.move_times = _times(events, {"mousemove"})
+        self.order = {id(e): i for i, e in enumerate(events)}  # dispatch order: a moment's events as they came
+        self.move_keys = [(e["t"], self.order[id(e)]) for e in events if e.get("ty") == "mousemove"
+                          and e.get("cx") is not None]  # the moves with a place, in dispatch order
         presses = [e for e in events if e.get("ty") == "pointerdown"]
         self.press_times, self.press_types = [e["t"] for e in presses], [e.get("pt") for e in presses]
         self.mouse_clicks = [e for e in events if e.get("ty") == "click" and self.mouse_click(e)]
         # the mouse clicks that repeat the one before them in place show no approach or aim of their own
         self.in_place = repeats_in_place([c for c in self.mouse_clicks if c.get("cx") is not None],
                                          [e for e in events if e.get("ty") == "mousemove" and e.get("cx") is not None],
-                                         params["double_click_box_px"])
+                                         params["double_click_box_px"], self.order)
+        # a clock that measures key rhythm (cadence.py's guard): two events of a page under fine_clock_ms apart
+        self.fine_clock = cadence.fine_clock(events, FINE_CLOCK_MS)
         # a finger or a pen gave input somewhere in the session (agent-detector's touchInput)
         self.touch_input = any(e.get("ty") in TOUCH_EVENTS or e.get("pt") in TOUCH_OR_PEN for e in events)
         self.pointer = pointer_features.PointerIndex(events, params)
@@ -175,9 +186,12 @@ class SessionIndex:
             if e.get("ty") == "mouseover":
                 self.hover_times.setdefault(e.get("s"), []).append(e["t"])
 
-    def count_moves(self, start, end):
-        """Mousemoves with start <= t < end."""
-        return bisect.bisect_left(self.move_times, end) - bisect.bisect_left(self.move_times, start)
+    def moves_before(self, click, window_ms):
+        """Mousemoves with a place dispatched before the click and at most window_ms before it (a move stamped the
+        click's millisecond counts when it came first: a coarse clock stamps a hand's last moves and its click
+        alike)."""
+        end, start = (click["t"], self.order.get(id(click), -1)), (click["t"] - window_ms, -1)
+        return bisect.bisect_left(self.move_keys, end) - bisect.bisect_left(self.move_keys, start)
 
     def hovered(self, selector, start, end):
         """Whether the element `selector` had a mouseover with start <= t <= end."""
@@ -230,7 +244,7 @@ def _features(ev, index, prev_end, p):
 
 
 def _path_features(ev, p):
-    moves = [e for e in ev if e["ty"] == "mousemove" and e.get("tr")]
+    moves = [e for e in ev if e["ty"] == "mousemove" and e.get("tr") and e.get("cx") is not None]  # with a place
     seconds = max(p["min_duration_s"], (ev[-1]["t"] - ev[0]["t"]) / MS_PER_S) if ev else p["min_duration_s"]
     values = {"n_move": len(moves), "move_rate": len(moves) / seconds,
               "straightness": None, "speed_cv": None, "jerk_any": None}
@@ -239,7 +253,8 @@ def _path_features(ev, p):
     steps = list(zip(moves, moves[1:]))
     path = sum(_distance(a, b) for a, b in steps)
     values["straightness"] = _distance(moves[0], moves[-1]) / path if path > 0 else None
-    speeds = [_distance(a, b) / (b["t"] - a["t"]) for a, b in steps if b["t"] - a["t"] > 0]
+    speeds = [speed for a, b in steps if b["t"] - a["t"] > 0  # a speed no float holds is not measured
+              for speed in [_distance(a, b) / (b["t"] - a["t"])] if math.isfinite(speed)]
     if len(speeds) >= p["cv_min_speeds"] and statistics.mean(speeds) > 0:
         values["speed_cv"] = statistics.pstdev(speeds) / statistics.mean(speeds)
     jumps = (abs(b - a) > p["jerk_speed_step"] for a, b in zip(speeds, speeds[1:]))
@@ -251,7 +266,7 @@ def _click_features(ev, index, p):
     moves_before, centre_norm, centre_px, hovered, held = [], [], [], [], []
     for c in (e for e in ev if e["ty"] == "click"):
         if index.mouse_click(c) and id(c) not in index.in_place:  # the pointer on the spot already: no approach
-            moves_before.append(index.count_moves(c["t"] - p["before_click_ms"], c["t"]))
+            moves_before.append(index.moves_before(c, p["before_click_ms"]))
         offset = _offset_from_centre(c)
         if offset is not None:
             centre_px.append(offset[0])
@@ -266,7 +281,9 @@ def _click_features(ev, index, p):
 
 
 def _offset_from_centre(click):
-    """(pixels, share of the half-diagonal) from the centre of the clicked element's box [left, top, width, height].
+    """(pixels, share of the way to a corner) from the centre of the clicked element's box [left, top, width, height]:
+    the share measures each axis in its own half side (0 at the centre, 1 at a corner; the lab's measure, which its
+    thresholds were fitted on), which is the share of the half-diagonal only on a square box.
 
     Only for mouse clicks (detail > 0; a click made with the keyboard has detail 0) on a box that has a size.
     """
@@ -274,10 +291,11 @@ def _offset_from_centre(click):
     if not box or click.get("cx") is None or (click.get("d") or 0) <= 0:
         return None
     left, top, width, height = box
-    if width <= 0 or height <= 0:
+    half_width, half_height = _half(width), _half(height)
+    if half_width <= 0 or half_height <= 0:  # no size, or one too small to halve (5e-324)
         return None
-    dx, dy = click["cx"] - (left + _half(width)), click["cy"] - (top + _half(height))
-    return math.hypot(dx, dy), math.hypot(dx / _half(width), dy / _half(height)) / CORNER
+    dx, dy = click["cx"] - (left + half_width), click["cy"] - (top + half_height)
+    return math.hypot(dx, dy), math.hypot(dx / half_width, dy / half_height) / CORNER
 
 
 def _half(length):
@@ -287,10 +305,12 @@ def _half(length):
 def _scroll_and_key_features(ev, index, p):
     wheels = [e for e in ev if e["ty"] == "wheel"]
     scrolls = [e for e in ev if e["ty"] == "scroll"]
-    keydowns = [e for e in ev if e["ty"] == "keydown"]
+    keydowns = [e for e in ev if e["ty"] == "keydown" and not e.get("rp")]  # a held key's repeats are no presses
     typed = [e for e in ev if e["ty"] == "input" and _typed(e, p)]
     gaps = [b["t"] - a["t"] for a, b in zip(keydowns, keydowns[1:])]
     key_iv_cv = key_burst = None
+    if not index.fine_clock:  # a clock that stamps many keys alike measures no rhythm (cadence.py's fine_clock)
+        gaps = []
     if len(keydowns) >= p["metronome_min_keys"] and gaps and statistics.mean(gaps) > 0:
         key_iv_cv = statistics.pstdev(gaps) / statistics.mean(gaps)
     if len(keydowns) >= p["burst_min_keys"] and gaps:
@@ -320,12 +340,19 @@ def _typed(e, p):
 def _held_presses(events):
     """(starts, ends): when a button or a finger went down and came up again, in time order; a press that never comes
     up lasts to the end (inf). A mouse press brings a pointerdown and a mousedown, a touch a pointerdown and a
-    touchstart: the first opens the press, the first release closes it."""
-    starts, ends, start = [], [], None
+    touchstart: the first opens the press, the first release closes it, unless a finger is still on the screen (each
+    touchstart puts one down; a touchend lifts the fingers whose touch pointerups came before it, one at the least,
+    two fingers lifted together being one touchend): then the last finger's touchend does."""
+    starts, ends, start, fingers, lifted = [], [], None, 0, 0
     for e in events:
+        if e.get("ty") == "pointerup" and e.get("pt") == FINGER:
+            lifted += 1
+        if e.get("ty") in ("touchstart", "touchend"):
+            fingers = fingers + 1 if e["ty"] == "touchstart" else max(0, fingers - max(1, lifted))
+            lifted = 0 if e["ty"] == "touchend" else lifted
         if e.get("ty") in PRESSES and start is None:
             start = e["t"]
-        elif e.get("ty") in RELEASES and start is not None:
+        elif e.get("ty") in RELEASES and start is not None and not fingers:
             starts.append(start)
             ends.append(e["t"])
             start = None

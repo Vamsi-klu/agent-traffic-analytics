@@ -22,17 +22,22 @@ by the behaviour model) and its labels (every name a layer found); then the verd
 of is merged again from its tabs' (visit_verdict.py). A session whose replay was removed to free space
 keeps the verdict made from it (0.3.4).
 
-The version of the judge is a fingerprint of its code (detect/, judging.py, evidence.py, and the two modules outside
+The version of the judge is a fingerprint of its code (detect/, judging.py, evidence.py, and the modules outside
 detect/ whose answers decide a verdict: web_device.py, the device a User-Agent names, which tells a real phone or
-tablet, and address_check.py, whether the address is the visitor's) and of every data file shipped with it (data/),
-as store.SCHEMA_VERSION is of the tables: nothing to raise by hand. A session an older judge
-judged (cake 0.3.4's among them, which kept no version) is judged anew when it is opened, and by the maintenance round
-with what is left of its limit, latest first, one transaction each: after an upgrade the sessions already kept get the
-new rules and percents too (11/13), a few at a time.
+tablet, address_check.py, whether the address is the visitor's, visit_batches.py, the stored uploads and page requests
+read back as the judge's input, and log_formats.py, which headers an imported log's format records) and of every data
+file shipped with it (data/), as store.SCHEMA_VERSION is of the tables: nothing to raise by hand. A session an older
+judge judged (cake 0.3.4's among them, which kept no version) is judged anew when it is opened, and by the maintenance
+round with what is left of its limit, latest first, one transaction each: after an upgrade the sessions already kept
+get the new rules and percents too (11/13), a few at a time.
 
 Everything runs on this computer: no AI service, no network. A judgement that fails is rolled back and written to the
-log (cake.log) with its traceback: the session keeps its previous verdict and is tried again at the next moment, and
-the upload, the maintenance round or the page that asked goes on.
+log (cake.log) with its traceback, and the upload, the maintenance round or the page that asked goes on. The session
+keeps its previous verdict (none at all: the pages show it as a Human on thin evidence) and its judged_ms, so the data
+its verdict did not see keeps its replay from being freed for space (space.py); its model_version says which judge
+failed on which data (FAILED, its end_ms then), and the same judge does not try the same data again: the maintenance
+round, the dashboard's catch-up and an opened page leave it alone, so it takes no turn from the sessions that can be
+judged. New data (judged as any new data is) or another judge, after an upgrade, tries it again.
 """
 import functools
 import hashlib
@@ -51,10 +56,14 @@ OLD_VERDICTS = {"not_sure": "unsure", "too_little_data": "unsure"}  # 0.3.4's ve
 # what a verdict keeps beside its class; handoffs: the session page marks and tells them (api/session.py)
 DETAIL = ("judging", "display_name", "operator", "kind", "name_certainty", "name_method", "category", "form",
           "verification", "impersonating", "percent", "handoffs")
-MODEL_CODE = ("detect", "judging.py", "evidence.py", "web_device.py", "address_check.py")  # in the package folder
+MODEL_CODE = ("detect", "judging.py", "evidence.py", "web_device.py", "address_check.py", "visit_batches.py",
+              "log_formats.py")  # in the package folder
 MODEL_DATA = "data"  # the data files shipped with it: all of them (the judge reads most, and words some columns)
+FAILED = "failed:"  # model_version after a judgement that failed: FAILED, the session's end_ms, ":", the judge
+# the model_version of a session this judge failed on as its data stands: such a session is not tried again (see above)
+FAILED_HERE = f"('{FAILED}' || end_ms || ':' || ?)"
 OLDER_JUDGE = ("SELECT id FROM sessions WHERE judged_ms > 0 AND model_version IS NOT ? AND replay_freed_ms IS NULL "
-               "AND end_ms <= ? ORDER BY end_ms DESC LIMIT ?")
+               f"AND end_ms <= ? AND model_version IS NOT {FAILED_HERE} ORDER BY end_ms DESC LIMIT ?")
 
 
 def load_numbers():
@@ -124,8 +133,9 @@ def tick(now_ms, c=None, limit=None):
 
     def finals(con):
         rows = con.execute("SELECT id, end_ms, judged_ms FROM sessions WHERE (verdict_class IS NOT NULL OR "
-                           "judged_ms = 0) AND judged_ms < end_ms + ? AND end_ms <= ? ORDER BY end_ms DESC LIMIT ?",
-                           (plan.quiet_ms, now_ms - plan.quiet_ms, limit)).fetchall()
+                           "judged_ms = 0) AND judged_ms < end_ms + ? AND end_ms <= ? AND replay_freed_ms IS NULL "
+                           f"AND model_version IS NOT {FAILED_HERE} ORDER BY end_ms DESC LIMIT ?",
+                           (plan.quiet_ms, now_ms - plan.quiet_ms, model_version(), limit)).fetchall()
         due = [session_id for session_id, end_ms, judged_ms in rows
                if plan.on_tick(State(end_ms or 0, judged_ms or 0))[0].judge]
         return len(due), sum(_judge_logged(con, session_id, now_ms, c) is not None for session_id in due)
@@ -133,7 +143,7 @@ def tick(now_ms, c=None, limit=None):
     if tried >= limit:
         return judged
     older = store.locked(lambda con: con.execute(OLDER_JUDGE, (model_version(), now_ms - plan.quiet_ms,
-                                                          limit - tried)).fetchall())
+                                                          model_version(), limit - tried)).fetchall())
     for (session_id,) in older:
         judged += store.locked(lambda con, session_id=session_id: _judge_logged(con, session_id, now_ms, c)) is not None
     return judged
@@ -149,6 +159,8 @@ def on_open(session_id, now_ms=None, c=None):
         if not row:
             return None
         end_ms, judged_ms, version = row
+        if version == f"{FAILED}{end_ms}:{model_version()}":  # this judge failed on this data already
+            return False
         older_judge = bool(judged_ms) and version != model_version()
         plan = _plan(c, bool(c.get("public_listen")), now_ms)
         if older_judge or plan.on_open(State(end_ms or 0, judged_ms or 0))[0].judge:
@@ -163,8 +175,9 @@ def catch_up(limit=None, now_ms=None, c=None):
     c, now_ms = c or load_cfg(), now_ms or clock_ms()
 
     def work(con):
-        stale = con.execute("SELECT id FROM sessions WHERE judged_ms < end_ms ORDER BY end_ms DESC LIMIT ?",
-                            (limit or c["stale_judge_batch_sessions"],)).fetchall()
+        stale = con.execute(f"SELECT id FROM sessions WHERE judged_ms < end_ms AND model_version IS NOT {FAILED_HERE} "
+                            "ORDER BY end_ms DESC LIMIT ?",
+                            (model_version(), limit or c["stale_judge_batch_sessions"])).fetchall()
         return sum(_judge_logged(con, session_id, now_ms, c) is not None for (session_id,) in stale)
     return store.locked(work)
 
@@ -184,9 +197,10 @@ def _judge_logged(con, session_id, now_ms, c):
     con.execute("SAVEPOINT judging")
     try:
         result = rejudge(con, session_id, now_ms, c)
-    except Exception:  # a session that cannot be judged must not stop collect, a page or the round: logged, retried
+    except Exception:  # a session that cannot be judged must not stop collect, a page or the round (see the docstring)
         con.execute("ROLLBACK TO judging")
         traceback.print_exc()
+        con.execute(f"UPDATE sessions SET model_version={FAILED_HERE} WHERE id=?", (model_version(), session_id))
         result = None
     con.execute("RELEASE judging")
     return result

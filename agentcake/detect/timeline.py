@@ -119,8 +119,9 @@ def build(events, params=None, session_start=None, evidence=(), turns=(), checks
         for step, probability in zip(group, smooth([step["score"] for step in group], p["hmm"])):
             step["p"] = probability
             step["who"] = label(probability, p["labels"])
-    runs_ = runs(steps, spans)
-    _start_lit_runs(runs_, inputs)
+    began = {}
+    runs_ = runs(steps, spans, began)
+    _start_lit_runs(runs_, inputs, began)
     return {"actions": [s for s in steps if s["kind"] in ACTION_KINDS],
             "evidence": [s for s in steps if s["kind"] not in ACTION_KINDS], "runs": runs_,
             "shares": shares([a["who"] for a in acts]), "handoffs": handoffs(runs_, steps, acted, p["logit_limit"]),
@@ -155,14 +156,14 @@ def _held(spans, action_times, tail_ms):
     gives nothing. action_times: the session's actions (visitor_actions.times), in order."""
     held, marks, starts = [], [], [span["from"] for span in spans]
     for span in spans:
-        tail = tail_ms.get(span.get("product"))
+        tail, end = tail_ms.get(span.get("product")), span["to"]
         if tail is not None and span.get("went_off"):
             after = bisect.bisect_right(action_times, span["to"])
             relit = next((start for start in starts if start > span["to"]), None)
             if after < len(action_times) and (relit is None or action_times[after] < relit):
-                span = dict(span, held_to=span["to"] - tail)
+                end = span["to"] - tail
+                span = dict(span, held_to=max(end, span["from"]))  # the cutoff it says: never before it lit
         marks.append(span)
-        end = span.get("held_to", span["to"])
         if end >= span["from"]:
             held.append(dict(span, to=end))
     return held, marks
@@ -182,14 +183,15 @@ def _quiet_turns(spans, steps, times):
     return out
 
 
-def _start_lit_runs(runs_, times):
-    """An agent run that begins inside a turn span begins at the first input the page saw after the span lit (its
-    "lit" moment), when that came before the run's first step: the agent's scrolls and moves are its own too. times:
-    the input events' times, in order."""
+def _start_lit_runs(runs_, times, began):
+    """An agent run that begins inside a turn span begins at the first input the page saw after the span began (it
+    lit, or the page was shown again with it on), when that came before the run's first step: the agent's scrolls and
+    moves are its own too. times: the input events' times, in order; began: runs()'s."""
     for run in runs_:
-        if run["who"] != "agent" or "lit" not in run:
+        start = began.get(id(run))
+        if run["who"] != "agent" or start is None:
             continue
-        first = bisect.bisect_left(times, run["lit"]["t"])
+        first = bisect.bisect_left(times, start)
         if first < len(times) and times[first] < run["start"]:
             run["start"] = times[first]
 
@@ -200,7 +202,8 @@ def actions(events, params=None, session_start=None):
     Returns [{"kind", "t", "start", "features"}]; features as in 0.3.4's rr_actions (see behavior_model.json), plus
     by_mouse: 0.0 for a click the keyboard, a finger or a pen made (clicks.mouse_click()), else 1.0, and in_place:
     1.0 for a mouse click that repeats the one before it in place (clicks.repeats_in_place()), else 0.0; p_agent()
-    reads the pointer approach of neither.
+    reads the pointer approach of neither. Only the visitor's own input counts (features.visitor_input()): the moves
+    a page's scripts dispatch approach nothing.
     """
     p = (params or load_params())["timeline"]
     events = sorted(events, key=lambda e: e["t"])
@@ -210,7 +213,7 @@ def actions(events, params=None, session_start=None):
     by_mouse, in_place = {id(e) for e in index.mouse_clicks}, index.in_place
     moves = _Moves()
     acts, leading_up, t_prev = [], [], session_start
-    for e in events:
+    for e in behaviour_features.visitor_input(events):
         kind = e.get("ty")
         if kind == "mousemove":
             moves.add(e)
@@ -223,8 +226,8 @@ def actions(events, params=None, session_start=None):
                          "features": dict(_features(e["t"], t_prev, moves, p), by_mouse=float(made_by_mouse),
                                           in_place=float(id(e) in in_place))})
             t_prev, leading_up = e["t"], []
-        elif kind in segment.INPUT_TYPES:
-            leading_up.append(e["t"])
+        elif kind in segment.INPUT_TYPES and not (kind in segment.MOVE_TYPES and e.get("cx") is None):
+            leading_up.append(e["t"])  # a move without a place is no move (segment.actions)
     return acts
 
 
@@ -285,9 +288,12 @@ def label(probability, labels):
     return "human" if probability <= labels["human_max"] else "unsure"
 
 
-def runs(acts, spans=()):
+def runs(acts, spans=(), began=None):
     """Consecutive actions with the same who, as runs (see the module docstring). A run that begins or ends with a
-    step inside a turn span (spans: build()'s turns) notes when that span lit ("lit") or went off ("off")."""
+    step inside a turn span (spans: build()'s turns) notes when that span lit ("lit": only a span whose mark appeared
+    in sight, came_on; another one began where its page was shown again) or went off ("off": only a span whose mark
+    went away in sight, went_off; another one ended where its page was hidden or left). began, when given: {id(run):
+    when the span its first step is in began}, whether it lit then or not (_start_lit_runs())."""
     out = []
     for action in acts:
         acted = int(action["kind"] in ACTION_KINDS)
@@ -306,7 +312,9 @@ def runs(acts, spans=()):
             step = run.pop(edge)
             span = next((s for s in spans if s["marker"] == step.get("marker") and s["from"] <= step["t"] <= s["to"]),
                         None) if "marker" in step else None
-            if span is not None:
+            if span is not None and key == "lit" and began is not None:
+                began[id(run)] = span["from"]
+            if span is not None and span.get("came_on" if key == "lit" else "went_off", key == "lit"):
                 run[key] = {"id": span["marker"], "t": span[moment]}
     return out
 
@@ -325,8 +333,10 @@ class _Moves:
         self.times, self.points = [], []
 
     def add(self, e):
+        if e.get("cx") is None or e.get("cy") is None:  # a move without a place (visit_batches.raw_record) is none
+            return
         self.times.append(e["t"])
-        self.points.append((e.get("cx") or 0, e.get("cy") or 0))
+        self.points.append((e["cx"], e["cy"]))
 
     def since(self, t_from):
         """Index of the first move at or after t_from."""

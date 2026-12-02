@@ -24,6 +24,7 @@ from test_evidence import CHROME, KEY, LB, OTHER, PV1, PV2, SID, T0, EvidenceCas
 
 HEADLESS_UA = CHROME.replace("Chrome/157.0.0.0", "HeadlessChrome/149.0.7827.55")
 VISITOR_IP = "198.51.100.25"
+REFERRER_RULE = "env.auto.referrer-on-direct-open"
 
 
 class LogPageRequests(EvidenceCase):
@@ -31,10 +32,12 @@ class LogPageRequests(EvidenceCase):
         super().setUp()
         config.save_user(site_key=KEY, disk_min_free_mb=0, public_listen="127.0.0.1:9", trust_lb=True)
 
-    def open_visit(self, sid=SID, pv=PV1, n=1, at_ms=T0, ua=CHROME, token=None):
+    def open_visit(self, sid=SID, pv=PV1, n=1, at_ms=T0, ua=CHROME, token=None, env=None, signals=()):
         batch = page_batch(pv, n, at_ms, sid=sid, env={"userAgent": ua, "platform": "MacIntel",
-                                                       "anyPointer": ["fine"], "maxTouchPoints": 0}, token=token)
+                                                       "anyPointer": ["fine"], "maxTouchPoints": 0, **(env or {})},
+                           token=token)
         batch["ua"] = ua
+        batch["x"] += list(signals)
         self.post(batch, at_ms, public=True, **{"User-Agent": ua, LB["ip"]: VISITOR_IP})
 
     def import_log(self, fmt, records, missing=None):
@@ -125,6 +128,22 @@ class LogPageRequests(EvidenceCase):
         hit = next((h for h in env.hits if h.rule == "env.auto.headless-ua-server"), None)
         self.assertIsNotNone(hit)
         self.assertEqual(hit.pages, (1,))
+
+    def test_a_log_row_leaves_referrer_on_direct_open_unknown_as_no_log_records_sec_purpose(self):
+        """A page a search engine prefetched or prerendered says none and keeps its referrer, but says Sec-Purpose.
+        No log format records Sec-Purpose, so only the middleware's token, which keeps it, can decide the rule."""
+        searched = {"referringDomain": "search.example",
+                    "uaData": {"brands": [{"brand": "Google Chrome", "version": "157"}], "mobile": False}}
+        delivery = [{"t": T0 + 6, "ty": "auto", "docInterception": {"deliveryType": ""}}]
+        direct = {"sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
+        self.open_visit(sid=SID, at_ms=T0, env=searched, signals=delivery)
+        self.import_log("nginx-agentcake", [self.log_rec(at_ms=T0 - 500, **direct)])
+        logged = self.evidence(SID)[0]["env"]
+        self.assertNotIn(REFERRER_RULE, [h.rule for h in logged.hits])
+        self.assertIn(REFERRER_RULE, logged.unknown)
+        token = self.token(T0 + 60 * S, sf={"s": "none", "m": "navigate", "d": "document"})
+        self.open_visit(sid=OTHER, at_ms=T0 + 60 * S, token=token, env=searched, signals=delivery)
+        self.assertIn(REFERRER_RULE, [h.rule for h in self.evidence(OTHER)[0]["env"].hits])
 
 
 if __name__ == "__main__":

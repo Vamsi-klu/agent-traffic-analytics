@@ -11,9 +11,15 @@ Two steps, as in our study of PostHog replays: interaction_rows() keeps the inte
 layout of its PostHog downloads), events_from_rows() turns rows into events. Ported from our own code:
 the PostHog study's phcore.py (compress_rrweb, rr_to_lab, win; 2026-11-12), with one
 change: a press keeps the pointer type rrweb names (phcore read every click as a mouse's). No feature reads it; the
-behaviour model's mouse check does (model.mouse_pointer: a finger's slow pointer is no agent's).
+behaviour model's mouse check does (model.mouse_pointer: a finger's slow pointer is no agent's). A recording holds what
+was uploaded: a value of another shape than rrweb records (an object, a list of positions, a number for a place or an
+offset) is read as not recorded (shapes.py), and a position without its numbers is no position; an offset no JavaScript
+number holds exactly is none either (a time made with it would be no time an upload carries: upload.py).
 """
 import itertools
+
+from agentcake.detect.segment import SCRIPTED
+from agentcake.detect.shapes import is_measure, list_of, object_of
 
 INCREMENTAL = 3  # protocol: rrweb EventType.IncrementalSnapshot
 META = 4  # protocol: rrweb EventType.Meta
@@ -65,7 +71,7 @@ def interaction_rows(rrweb_events, t0=0):
     rows = []
     for event in rrweb_events:
         t = event.get("timestamp", 0) - t0
-        data = event.get("data") or {}
+        data = object_of(event.get("data"))
         if event.get("type") == INCREMENTAL:
             rows.extend(_incremental_rows(t, data))
         elif event.get("type") == META:
@@ -92,15 +98,17 @@ def events_from_rows(rows):
 
 
 def _incremental_rows(t, data):
-    source = data.get("source")
+    source = _key(data.get("source"))
     if source in POSITION_ROWS:
-        return [[t + (pos.get("timeOffset") or 0), POSITION_ROWS[source], round(pos.get("x", 0)),
-                 round(pos.get("y", 0)), None] for pos in data.get("positions") or []]
+        places = [pos for pos in map(object_of, list_of(data.get("positions")))
+                  if is_measure(pos.get("x")) and is_measure(pos.get("y"))]  # a position without a place is no move
+        return [[t + _offset(pos.get("timeOffset")), POSITION_ROWS[source], round(pos["x"]), round(pos["y"]), None]
+                for pos in places]
     if source == MOUSE_INTERACTION:
-        return [[t, "c", data.get("type"), _coordinate(data, "x"), _coordinate(data, "y"), None,
-                 data.get("pointerType")]]
+        return [[t, "c", _key(data.get("type")), _coordinate(data, "x"), _coordinate(data, "y"), None,
+                 _key(data.get("pointerType"))]]
     if source == SCROLL:
-        return [[t, "s", round(data.get("x") or 0), round(data.get("y") or 0), None, data.get("id")]]
+        return [[t, "s", round(_measure(data.get("x"))), round(_measure(data.get("y"))), None, data.get("id")]]
     if source == VIEWPORT_RESIZE:
         return [[t, "v", data.get("width"), data.get("height"), None]]
     if source == INPUT:
@@ -111,7 +119,23 @@ def _incremental_rows(t, data):
 
 
 def _coordinate(data, axis):
-    return round(data[axis]) if data.get(axis) is not None else NO_COORDINATE
+    return round(data[axis]) if is_measure(data.get(axis)) else NO_COORDINATE
+
+
+def _measure(value):
+    return value if is_measure(value) else 0
+
+
+def _offset(value):
+    """A position's timeOffset in ms, as rrweb records one; another value, or one no JavaScript number holds exactly,
+    is none (0)."""
+    return value if is_measure(value) else 0
+
+
+def _key(value):
+    """A value a table can be looked up by: an object, a list or true and false (no rrweb code or type is one, and
+    Python takes true for the code 1) is none."""
+    return None if isinstance(value, (dict, list, bool)) else value
 
 
 def _named(values):
@@ -139,6 +163,7 @@ def _event(row, base):
         return event
     if kind == "s":
         return {**base, "ty": "scroll"}
-    if kind == "i":
-        return {**base, "ty": "input", "it": "insertText", "len": row["length"]}
+    if kind == "i":  # rrweb's userTriggered false: a script set the field, not the visitor (segment.SCRIPTED)
+        scripted = {"tr": SCRIPTED} if row.get("user_triggered") is False else {}
+        return {**base, "ty": "input", "it": "insertText", "len": row["length"], **scripted}
     return None

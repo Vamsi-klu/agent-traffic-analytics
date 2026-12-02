@@ -107,10 +107,13 @@ class TwoCloudBrowsersWithOnePasswordManager(JudgingCase):
         self.assertIn("name.disagree", ids)
 
     def test_a_prerendered_page_never_shown_says_nothing(self):
-        """A person's visible page beside a prerendered page with the reason, never shown: it stays the person's."""
+        """A person's visible page beside a prerendered page with the reason, never shown: it stays the person's. The
+        prerender's records say hidden, as a prerender's do (one that saw the page visible proves it was shown)."""
         person = cloud_page(GROK_UA, GROK_BRANDS, GROK_GPU, n_clicks=8, reason=False)
         hidden = dict(cloud_page(GROK_UA, GROK_BRANDS, GROK_GPU, n_clicks=0), pv=OTHER_PV)
-        hidden["x"][0] = dict(hidden["x"][0], prerendering=True, nav="prerender")
+        hidden["x"][0] = dict(hidden["x"][0], prerendering=True, nav="prerender", vis="hidden")
+        next(record for record in hidden["x"] if record["ty"] == "env")["env"].update(visibilityState="hidden",
+                                                                                      hasFocus=False)
         verdict_class, name, ids, _, _ = self.judged(person, hidden)
         self.assertEqual((verdict_class, name), ("human", None))
         self.assertFalse({MUSE_RULE, GROK_RULE, UNNAMED_RULE} & ids)

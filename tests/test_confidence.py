@@ -156,6 +156,18 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(judged(0.02, 0.03, mouse=False)["percent"], 5)  # not a mouse: the check is not read
         self.assertEqual(judged(0.02, 0.03, raw_input=False)["percent"], 5)  # no raw input: not read either
 
+    def test_with_fast_arrivals_typing_at_bot_still_adds_its_strength(self):
+        """calibration.json: with fast arrivals the map's chance counts only above even, and each check's strength is
+        added to that. The typing's was added to the map first and the floor then took it away (Codex review, round
+        6): 90%, what fast arrivals give alone, where the two add up to the clamp."""
+        table = {**TABLE, "layers": {**TABLE["layers"], "fast_arrivals": 0.9, "typing_cadence": 0.95}}
+        held = {"movements": 10, "fast": 9, "share": 0.9, "holds": True, "span": [1, 2]}
+        found = {**behaviour(0.02, 0.03), "raw_input": True,
+                 "evidence": {"fast_arrivals": held, "mouse_pointer": True,
+                              "typing_cadence": {"class": "bot", "score": 0.2, "samples": 30}}}
+        out = confidence.annotate(result("agent", {"behavior": {"state": "agent"}}), {"behavior": found}, table)
+        self.assertEqual(out["percent"], 99)
+
     def test_a_bot_counts_by_its_check_and_an_excluded_session_has_none(self):
         self.assertEqual(annotate(result("bot", {"name": {"state": "bot"}}, verification="self_reported"))["percent"],
                          90)
