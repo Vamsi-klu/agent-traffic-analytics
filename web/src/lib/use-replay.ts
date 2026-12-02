@@ -9,7 +9,7 @@ import type { Actor, ReplayChunk, ReplayMissing, Segment, SessionDetail } from "
 import { asApiError } from "@/data/api"
 import { ReplayEngine, SPEEDS } from "./replay-engine"
 import { nextAfter, openingMs, openingView, playable, sourceAt, sourcesOf, tabNumbers, type ReplayView } from "./replay-tabs"
-import { handoffJump } from "./replay-timing"
+import { addressAt, handoffJump } from "./replay-timing"
 
 export { SPEEDS }
 export type { ReplayView }
@@ -62,20 +62,21 @@ export function useReplay(d: SessionDetail, fetchChunk: (n: number, signal: Abor
   const sources = useMemo(() => sourcesOf(d), [d])
   const [element, mount] = useState<HTMLDivElement | null>(null)
   const [view, setViewState] = useState<ReplayView>(() => openingView(d, sources))
-  const [shown, setShown] = useState(() => sourceAt(d, sources, view, openingMs(d, sources, view), 0))
+  const initialMs = openingMs(d, sources, view)
+  const [shown, setShown] = useState(() => sourceAt(d, sources, view, initialMs, 0))
   const source = sources[shown]
   const canPlay = playable(source.replay)
   const [status, setStatus] = useState<ReplayStatus>(canPlay ? "loading" : "missing")
   const [error, setError] = useState<string | null>(null)
-  const [timeMs, setTimeMs] = useState(() => openingMs(d, sources, view))
+  const [timeMs, setTimeMs] = useState(initialMs)
   const [playing, setPlaying] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [paged, setPaged] = useState(true)
   const [speed, setSpeedState] = useState(SPEEDS[0])
-  const [address, setAddress] = useState(source.replay.start_url)
+  const [address, setAddress] = useState(() => addressAt([], initialMs, source.replay.start_url, source.pages))
   const [attempt, setAttempt] = useState(0)
   const engine = useRef<ReplayEngine | null>(null)
-  const start = useRef({ ms: openingMs(d, sources, view), play: false }) // where the next engine starts
+  const start = useRef({ ms: initialMs, play: false }) // where the next engine starts
   const now = useRef({ view, shown, timeMs, playing, speed, status, ended: false })
   now.current = { ...now.current, view, shown, timeMs, playing, speed, status }
   const queued = useRef<{ ms: number; play: boolean } | null>(null) // a move asked while a tab's replay was loading
@@ -91,11 +92,14 @@ export function useReplay(d: SessionDetail, fetchChunk: (n: number, signal: Abor
 
   /** Shows another source (never the one shown) from a moment, playing on or not: an engine for it starts there. */
   const switchTo = (index: number, ms: number, play: boolean) => {
+    const next = sources[index]
+    queued.current = null
     start.current = { ms, play }
     now.current.ended = false
     setShown(index)
     setTimeMs(ms)
-    setStatus(playable(sources[index].replay) ? "loading" : "missing")
+    setAddress(addressAt([], ms, next.replay.start_url, next.pages))
+    setStatus(playable(next.replay) ? "loading" : "missing")
   }
   const ended = (ms: number) => {
     const next = nextAfter(d, sources, now.current.view, now.current.shown, ms)
@@ -122,10 +126,17 @@ export function useReplay(d: SessionDetail, fetchChunk: (n: number, signal: Abor
   useEffect(() => {
     if (!element || !canPlay) return
     const controller = new AbortController()
-    const fail = (e: unknown) => { if (!controller.signal.aborted) { setError(asApiError(e).message); setStatus("failed"); setPlaying(false) } }
+    const fail = (e: unknown) => {
+      if (!controller.signal.aborted) {
+        queued.current = null
+        setError(asApiError(e).message)
+        setStatus("failed")
+        setPlaying(false)
+      }
+    }
     const single = source.id === null
     const current = new ReplayEngine({
-      el: element, replay: source.replay, durationMs: d.timeline.duration_ms, segments: source.segments, labels: labels(source.agent),
+      el: element, replay: source.replay, durationMs: d.timeline.duration_ms, segments: source.segments, sessionPages: source.pages, labels: labels(source.agent),
       fetchChunk: (n) => chunkOf(n, controller.signal), ...(single ? {} : { startMs: start.current.ms, autoplay: start.current.play }),
       on: { time: setTimeMs, playing: setPlaying, waiting: setWaiting, address: setAddress, page: setPaged, failed: fail, ended },
     })
@@ -165,11 +176,11 @@ export function useReplay(d: SessionDetail, fetchChunk: (n: number, signal: Abor
     const wanted = pick(ms)
     now.current.ended = false
     if (wanted !== now.current.shown) {
-      queued.current = null
       switchTo(wanted, ms, play)
     } else if (now.current.status === "loading") {
       queued.current = { ms, play }
       setTimeMs(ms)
+      setAddress(addressAt([], ms, sources[wanted].replay.start_url, sources[wanted].pages))
     } else void engine.current?.seek(ms, play)
   }
   const nextHandoff = handoffJump(d.timeline.handoffs, timeMs, d.replay.handoff_lead_ms)

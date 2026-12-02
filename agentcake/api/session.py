@@ -132,15 +132,16 @@ def seen(con, session_id, own, epoch, length, end):
     handoffs = judged if judged is not None else behavior_timeline.handoffs(
         [{"who": who, "start": t_start, "end": t_end} for t_start, t_end, who in runs])
     whole = None if turns == HUMAN_AGENT else verdict  # a Human + agent session's input outside every segment is unsure
-    views = pages.views(con, session_id)
-    found = actions.recorded(con, session_id, runs, whole, views)
+    routes, opens = pages.signals(con, session_id)
+    views = pages.views(con, session_id, routes)
+    found = actions.recorded(con, session_id, runs, whole, views, opens)
     agent_acted = _agent_took_part(found, judged)
     visit = pages.Visit(views, found, epoch)
     layers = reasons.layers(layers_json, reasons_json, epoch, turns == HUMAN_AGENT, verdict)
     who = own["agent"] or visits.who_of(verdict, detail_json)  # a name, else what the evidence shows (its parts)
     story = Story(epoch, runs if verdict != BOT else [], who, layers, judged, found)
     why = _behavior_why(layers_json)
-    page_views = visits.page_count({view: history for view, history in views.items() if view is not None})
+    page_views = len(visit.pages)
     return Seen(
         title=title(verdict, turns, verdict_class, who, runs, evidence, judged, why=why,
                     agent_acted=agent_acted),

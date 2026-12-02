@@ -12,16 +12,16 @@ outside every segment, `whole`: the verdict of a Human or an Agent only session,
 page of its page view open then, so a single-page app's new address shows). The list holds at most data/api.json
 max_actions, the earliest; the pages section counts them all.
 
-    recorded(con, session_id, runs, whole, views) -> [Action]   every action, in time order, with who took it; a
-                                                                  cake 0.3.x recording adds its pages' addresses to
-                                                                  views (pages.views)
+    recorded(con, session_id, runs, whole, views, opens=None) -> [Action]  every action, in time order, with who took
+                                                                  it; a cake 0.3.x recording adds its pages' addresses
+                                                                  to views (pages.views)
     listed(found, path_of, epoch) -> [contract Action]            "All actions": the first max_actions; path_of(action)
                                                                   is the address of the page it was taken on
     who_at(runs, whole) -> who(t)                                 who acted at a moment
     share(found) -> {human, agent, unsure}                        each actor's share of the actions, whole percents
-    taken(con, session_id, verdict, turns, runs) -> [Action]      every action of one tab session, as its page
-                                                                  finds them (a session's share counts all its
-                                                                  tabs' together: rows.py)
+    taken(con, session_id, verdict, turns, runs, views=None, opens=None) -> [Action]  every action of one tab session,
+                                                                  as its page finds them (a session's share counts all
+                                                                  its tabs' together: rows.py)
 """
 import json
 from collections import namedtuple
@@ -33,8 +33,7 @@ from agentcake.api import pages
 from agentcake.api.pages import Address
 from agentcake.detect import rrweb_events, visitor_actions
 
-RAW, SIGNALS, REPLAY = "raw", "env", "rrweb"
-PAGE_RECORD = "page"  # protocol: the record cake.js sends when a page view begins (cake_main.js)
+RAW, REPLAY = "raw", "rrweb"
 OPEN = "open"
 TYPE, KEY, SCROLL = "type", "key", "scroll"  # data/actions.json's kinds that join their neighbours
 KEYBOARD = (TYPE, KEY)  # keys and typing on one target are one action: typing when it typed
@@ -53,21 +52,26 @@ def share(found):
     return dict(zip(visits.WHO, visits.whole_percents([taken.count(who) for who in visits.WHO])))
 
 
-def taken(con, session_id, verdict, turns, runs):
+def taken(con, session_id, verdict, turns, runs, views=None, opens=None):
     """recorded() of one tab session, found as its page finds them (the session list's share is the page's): verdict
     and turns, its own verdict and agent_turns; runs, its stored segments (t_start, t_end, actor)."""
     whole = None if turns == HUMAN_AGENT else verdict  # a Human + agent session's input outside every run is unsure
-    return recorded(con, session_id, runs, whole, pages.views(con, session_id))
+    if views is None:
+        routes, opens = pages.signals(con, session_id)
+        views = pages.views(con, session_id, routes)
+    return recorded(con, session_id, runs, whole, views, opens)
 
 
-def recorded(con, session_id, runs, whole, views):
+def recorded(con, session_id, runs, whole, views, opens=None):
     """Every action of the session, oldest first, input merged as the module docstring says, with who took it."""
-    found = _raw_actions(con, session_id) + _page_opens(con, session_id) or _replay_actions(con, session_id, views)
+    found = _raw_actions(con, session_id) + _page_opens(con, session_id, opens)
+    if not found:
+        found = _replay_actions(con, session_id, views, opens=not any(view is not None for view in views))
     merged = []
     for t, kind, target, view in sorted(found, key=lambda action: action[0]):
         last = merged[-1] if merged else None
         if (last and last["view"] == view and t - last["until"] <= numbers()["action_merge_ms"]
-                and _joins(last, kind, target)):
+                and _joins(last, kind, target) and _same_page(views, view, last["until"], t)):
             last["until"] = t
             last["kind"] = TYPE if TYPE in (kind, last["kind"]) else last["kind"]
             continue
@@ -104,6 +108,11 @@ def _joins(last, kind, target):
     return kind == SCROLL and last["kind"] == SCROLL
 
 
+def _same_page(views, view, start, end):
+    """Whether no new address opened in this page view between start and end."""
+    return not any(address.t is not None and start < address.t <= end for address in views.get(view, ())[1:])
+
+
 def _raw_actions(con, session_id):
     definition = visitor_actions.load()
     wanted = set(definition["kinds"]) | set(definition["caused_by"])  # the actions and the input a scroll needs
@@ -119,24 +128,21 @@ def _raw_actions(con, session_id):
             for record, kind in visitor_actions.found(records, definition)]
 
 
-def _page_opens(con, session_id):
-    out = []
-    for _, _, text, page in streams.read_events(con, session_id, [SIGNALS], with_page=True):
-        if PAGE_RECORD in text:
-            record = json.loads(text)
-            if record.get("ty") == PAGE_RECORD and record.get("t") is not None:
-                out.append((record["t"], OPEN, None, page))
-    return out
+def _page_opens(con, session_id, opens=None):
+    if opens is None:
+        _, opens = pages.signals(con, session_id)
+    return [(t, OPEN, None, page) for t, page in opens]
 
 
-def _replay_actions(con, session_id, views):
-    """The input and pages of a recording with neither raw input nor page records (cake 0.3.x), from its rrweb
-    events; adds each page's address to views, its href standing for its page view."""
+def _replay_actions(con, session_id, views, opens=True):
+    """The input (and, with opens=True, the pages) of a recording without raw input or page records, from its rrweb
+    events; when opens is True (a cake 0.3.x recording with no page views of its own), adds each page's address to
+    views, its href standing for its page view."""
     events = []
     for _, _, text in streams.read_events(con, session_id, [REPLAY]):
         events.append(json.loads(text))
     out = [(event["timestamp"], OPEN, None, event["data"].get("href")) for event in events
-           if event.get("type") == rrweb_events.META and isinstance(event.get("data"), dict)]
+           if opens and event.get("type") == rrweb_events.META and isinstance(event.get("data"), dict)]
     for href in {href for _, _, _, href in out if href}:
         views.setdefault(href, [Address(None, visits.page_path(href))])
     out += [(event["t"], kind, None, None)

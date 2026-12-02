@@ -29,7 +29,7 @@ later: the player's length, as PostHog's replay list shows each recording's; ove
 is each actor's share of the actions its page lists under All actions (actions.taken, the function the session page
 uses, in each tab), whole percents that add up to 100, all 0 without an action; its segments, when the
 behaviour model split it into runs, place each run on its recording's clock; its pages are the pages its page lists
-(page_count: each page view, and each new address a single-page app shows in one; a cake 0.3.4 visit has one), in
+(pages.Visit: each page view, and each new address a single-page app shows in one; a cake 0.3.4 visit has one), in
 all its tabs. A session of more than one tab has no segments but tabs: each tab's runs on the session's clock.
 
 SQLite functions registered on each connection keep these rules in Python and the filtering in SQL: cake_verdict(class,
@@ -56,7 +56,6 @@ cake_label(verdict, detail) and cake_certainty(verdict, detail).
                                        session_web row `pw`
     EPOCH, RECORDING                   SQL over a tab session `s`: where its recording, and its clock, start (its first
                                        recorded event, else its start), and the epoch and ends tabs.end_of() reads
-    addresses(rows)                    {page view: [(t, path)]}: the pages each page view showed (pages.py lists them)
     page_path(url)                     the page an address names, as the lists show it: path and query
     whole_percents(values)             whole percents adding up to 100 (largest remainder), all 0 for nothing
 """
@@ -314,23 +313,6 @@ def agents(con, scope):
                         f"{NAMING_TABS} WHERE {scope.sql()} AND {IN_AGENT} GROUP BY 1 ORDER BY 3 DESC, 1",
                         scope.args).fetchall()
     return [(called_of(AGENT_VERDICT, detail), sessions) for _, detail, sessions in found]
-
-
-def addresses(rows):
-    """{page view: [(t, path)]} from batch rows (page view, t, url) in the order cake.js numbered them: each page view's
-    first address, then each address that differs from the batch before it (a single-page app's new page; a change
-    without a time can't be placed)."""
-    out = {}
-    for pv, t, url in rows:
-        path, history = page_path(url), out.setdefault(pv, [])
-        if not history or (path != history[-1][1] and t is not None):
-            history.append((t, path))
-    return out
-
-
-def page_count(found):
-    """How many pages a session's page lists, from its addresses(): one at least (its own address)."""
-    return max(1, sum(len(history) for history in found.values()))
 
 
 def page_path(url):

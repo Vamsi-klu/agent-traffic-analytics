@@ -1,4 +1,4 @@
-/*! AgentCake page script (cake.js), upload format v1, build b962b026740c. Made by tools/build_js.py from agentcake/static/src/ and agentcake/data/cakejs.json; do not edit. Bundles rrweb record, BotD, botscent page half, whose licences follow. */
+/*! AgentCake page script (cake.js), upload format v1, build 7f849c7cbc14. Made by tools/build_js.py from agentcake/static/src/ and agentcake/data/cakejs.json; do not edit. Bundles rrweb record, BotD, botscent page half, whose licences follow. */
 /*! rrweb record 2.0.0-alpha.18 (rrweb-io/rrweb, record UMD build as shipped with cake 0.3.x (local source checked at commit 3339038d)):
 MIT License
 
@@ -75,7 +75,7 @@ SOFTWARE.
   var TAG = document.currentScript
   var CFG = {"format_version":1,"collect_path":"collect","attr":{"site":"data-site","consent":"data-consent"},"consent":{"required":"required","commands":{"start":"start","stop":"stop"}},"defaults":{"hook_dom":false,"hide_selectors":""},"storage":{"session":"cake_sid","clock":"cake_clock","page_number":"cake_pn","pending":"cake_pending","frames_done":"cake_frames","visitor":"cake_vid","browser_session":"cake_bsid","browser_clock":"cake_bclock","window":"cake_wid","window_open":"cake_wopen"},"session":{"$comment":"How sessions are cut (session.js; the collector applies the same rules to a tab's uploads from scripts that do not, session_split.py): PostHog's time rules (posthog-js packages/browser/src/sessionid.ts: DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS 30 minutes, SESSION_LENGTH_LIMIT_MILLISECONDS 24 hours), for the browser's session, which every tab of the site shares through localStorage, and for each tab's own part of it. Activity is what PostHog counts: its recorder's ACTIVE_SOURCES (lazy-loaded-session-recorder.ts: MouseMove, MouseInteraction, Scroll, ViewportResize, Input, TouchMove, MediaInteraction, Drag), as the raw input records that stand for them (activity_raw; a geometry record whose why is in activity_geo), and a page view, a page load or a new path (activity_signals). The clocks are written at most every persist_every_ms, and when the page is left; a tab reads the browser's clock again at most every persist_every_ms of its own activity, and always before ending the browser's session for idleness. record: the signal record that begins a new session on a page, with why it began: idle and max by the rules, reset for window.cake.reset(), tab when another tab began the browser's next session.","idle_ms":1800000,"max_ms":86400000,"persist_every_ms":1000,"activity_raw":["pointermove","mousemove","pointerdown","pointerup","mousedown","mouseup","click","dblclick","contextmenu","focus","blur","touchstart","touchend","scroll","input","change"],"activity_geo":["resize"],"activity_signals":["page","path"],"record":"session","why":{"idle":"idle","max":"max","reset":"reset","tab":"tab"},"flush_why":"session"},"navigation":{"$comment":"A single-page app's page view (navigation.js): the record cake.js sends when location.pathname changes within a page load, as posthog-js counts a $pageview (capture_pageview 'history_change': the path, not the query string or the fragment).","record":"path"},"visitor":{"$comment":"The visitor id (visitor.js): kept in localStorage for max_age_ms after its last use, as PostHog's anonymous id is kept for cookie_expiration 365 days (posthog-js posthog-core.ts).","max_age_ms":31536000000},"identify":{"$comment":"window.cake.identify(id) and window.cake.reset() (identify.js), as posthog-js's identify() and reset() (posthog-core.ts). The browser sends only algorithm(site key + separator + id) in hexadecimal (the header's idh), never the id. An id is a non-empty string or a number, and not one of refused (posthog-js's _validateIdentifyId and isDistinctIdStringLike: placeholders, compared ignoring case). commands: the names a queued call (window.cake.push) uses. fault: where cake.js notes why an identify() did nothing (an 'err' record), with not_an_id or no_crypto as the message, never the value.","algorithm":"SHA-256","separator":":","refused":["undefined","null","distinct_id","distinctid"],"commands":{"identify":"identify","reset":"reset"},"fault":"identify","not_an_id":"identify() needs a non-empty string or a number as the id","no_crypto":"identify() needs the browser's SubtleCrypto (a page on https or localhost)"},"source":{"$comment":"Where a page view came from (source.js), as posthog-js event-utils.ts reads it: the campaign parameters PostHog's channel rules read (CAMPAIGN_PARAMS: the five UTM parameters and gad_source), each value cut to max_chars, and the ad-click parameters whose presence only is sent (PERSONAL_DATA_CAMPAIGN_PARAMS).","campaign":["utm_source","utm_medium","utm_campaign","utm_content","utm_term","gad_source"],"click_ids":["gclid","gclsrc","dclid","gbraid","wbraid","fbclid","msclkid","twclid","li_fat_id","igshid","ttclid","rdt_cid","epik","qclid","sccid","oppref","bfcid","irclid","_kx"],"max_chars":200},"id_bytes":16,"time_precision":10,"idle_timeout_ms":1000,"idle_gap_ms":50,"content_type":"text/plain","gzip_query":"?z=gzip","token":{"entry":"cake"},"batch":{"max_bytes":51200,"interval_min_ms":2000,"interval_max_ms":10000,"interval_growth":2,"keepalive_max_bytes":60000,"compress_min_bytes":2048,"pending_max_bytes":1048576,"max_record_bytes":4194304,"retry_statuses":[408,429,500,502,503,504]},"limits":{"records_per_page":{"e":100000,"r":200000,"x":5000},"error_chars":200},"rrweb":{"sampling":{"mousemove":50,"scroll":150,"input":"last"}},"raw":{"events":["pointermove","pointerdown","pointerup","pointerover","mousemove","mousedown","mouseup","mouseover","click","dblclick","contextmenu","wheel","keydown","keyup","input","change","focus","blur","touchstart","touchend"],"target_events":["pointerdown","pointerup","click","mouseover","focus","blur","input","keydown","keyup","mousedown","mouseup","change","dblclick","contextmenu","wheel"],"target_selector":"a,button,input,select,textarea,label,summary,[role=button],[role=link]","geo_poll_ms":500,"dom_scan_delay_ms":5000,"dom_attr_names_max":8},"env":{"frame_history_writes":300,"frame_burst_writes":50,"frame_burst_gap_ms":20,"probe_attr":"data-cake-probe","cdp_rounds":3,"cdp_message":"cake probe","cdp_round_ms":100,"cdp_name_lookups_per_round":1.5,"stack_chars":400,"distinctive_globals":{"awesomium":["awesomium"],"cef":["RunPerfTest"],"cefsharp":["CefSharp"],"coachjs":["emit"],"fminer":["fmget_targets"],"geb":["geb"],"nightmare":["__nightmare","nightmare"],"phantomas":["__phantomas"],"phantomjs":["callPhantom","_phantom"],"rhino":["spawn"],"selenium":["_Selenium_IDE_Recorder","_selenium","calledSelenium"],"wdio":["wdioElectron"],"webdriver":["webdriver","__webdriverFunc","__lastWatirAlert","__lastWatirConfirm","__lastWatirPrompt","_WEBDRIVER_ELEM_CACHE","ChromeDriverw","__driver_evaluate","__webdriver_evaluate","__selenium_evaluate","__fxdriver_evaluate","__driver_unwrapped","__webdriver_unwrapped","__selenium_unwrapped","__fxdriver_unwrapped","__webdriver_script_func","__webdriver_script_fn"],"domAutomation":["domAutomation","domAutomationController"]},"global_patterns":{"selenium_cdc_window":["^cdc_|^\\$cdc_|^([a-z]){3}_.*_(Array|Promise|Symbol)$",""],"selenium_cdc_document":["^\\$cdc_|^\\$wdc_|selenium|webdriver|driver",""],"playwright":["^__pw|playwright","i"],"puppeteer":["^puppeteer_|^__puppeteer","i"]},"hook":{"methods":["getElementById","querySelector","querySelectorAll","getElementsByClassName"],"markers":{"pptr":"pptr:","utilityScript":"UtilityScript.","puppeteerEval":"__puppeteer_evaluation_script__"},"checks_max":2000,"hits_max":20,"arg_chars":60,"stack_frames":5}},"probes":{"timeout_ms":3000,"source_chars":60,"high_entropy_hints":["fullVersionList","platformVersion","architecture","model","bitness"],"native_getters":{"Navigator":["webdriver","userAgent","platform","languages","plugins","hardwareConcurrency"]},"native_methods":{"Permissions":["query"],"WebGLRenderingContext":["getParameter"],"Function":["toString"]},"fonts":["Ubuntu","Droid Sans","Cambria","DejaVu Sans","Liberation Sans"],"font_bases":["monospace","serif","sans-serif"],"font_sample":"mmmmmmmmmmlli0123456789","font_px":32,"system_font_names":{"keywords":["-apple-system","BlinkMacSystemFont"],"apple_claim":"Macintosh|iPhone|iPad|iPod|MacIntel|Mac OS X","other_claim":"Windows NT|Win32|Win64|X11|Linux|Android|CrOS"}},"botscent":{"sample_ms":3000},"privacy":{"mask_all_inputs":true,"private_selector":"[data-cake-private], input[type=password], [autocomplete^=\"cc-\"]","mask_text_selector":"[contenteditable]:not([contenteditable=\"false\"])","private_dropped_events":["keydown","keyup","input","change"],"private_dropped_fields":["s","r"],"key_classes":{"single_character":[{"class":"digit","pattern":"\\d","flags":""},{"class":"space","pattern":"\\s","flags":""},{"class":"letter","pattern":"[a-z]","flags":"i"}],"single_character_other":"symbol","named":{"Backspace":"delete","Delete":"delete","Enter":"enter","Tab":"tab","Shift":"modifier","Control":"modifier","Alt":"modifier","Meta":"modifier","CapsLock":"modifier","Unidentified":"unidentified","":"unidentified"},"prefixes":{"Arrow":"arrow"},"other":"other"}},"markers":{"version":"2026-11-13","every_ms":250,"host":{"tag":"DIV","parents":["body","html"],"display":"contents"},"attributes":["id","rel","href","data-codex-favicon-badge","data-browser-use-highlight","data-browser-use-interaction-highlight","data-browser-use-coordinate-highlight","data-stagehand-mask","data-skyvern-otp-box","unique_id"],"markers":[{"id":"claude-chrome.working","spots":[{"x":0.5,"top":12},{"x":0.5,"bottom":12}]},{"id":"claude-chrome.waiting","spots":[{"x":0.5,"top":56}]},{"id":"claude-chrome.bottom","spots":[{"x":0.5,"bottom":52}]},{"id":"claude-chrome.page-dom","ids":["claude-agent-stop-container","claude-agent-stop-button","claude-agent-glow-border","claude-phantom-cursor","claude-static-indicator-container"]},{"id":"claude-chrome.styles","ids":["claude-agent-animation-styles"]},{"id":"comet.overlay","selector":"[id^=\"pplx-agent\"]"},{"id":"chatgpt-chrome.badge","selector":"head [data-codex-favicon-badge], head link[rel~=\"icon\"][href*=\"data-codex-favicon-badge\"]"},{"id":"fellou.highlight","ids":["eko-highlight-container"]},{"id":"browser-use.highlight","ids":["browser-use-debug-highlights","browser-use-demo-panel"],"selector":"[data-browser-use-highlight], [data-browser-use-interaction-highlight], [data-browser-use-coordinate-highlight]"},{"id":"stagehand.overlay","ids":["__v3_cursor_overlay__"],"selector":"[data-stagehand-mask]"},{"id":"skyvern.overlay","ids":["boundingBoxContainer"],"selector":"[data-skyvern-otp-box]"},{"id":"skyvern.ids","selector":"[unique_id]"}]}}
   var RUNTIME = /*cake:runtime*/{}/*cake:runtime*/
-  var BUILD = "b962b026740c"
+  var BUILD = "7f849c7cbc14"
   var C = {}
   var SCOPE = {}
   // ---- static/rrweb-record.min.js
@@ -1724,22 +1724,36 @@ C.source = {
 // does by default (capture_pageview 'history_change', packages/browser/src/extensions/history-autocapture.ts; MIT),
 // each change of location.pathname within it, by pushState, replaceState or the back button; a change of the query
 // string or the fragment alone is none. cake.js notes such a change with a "path" record (when, and the new path, which
-// the address of every upload holds anyway). It compares the path whenever it records something, so a navigation is
-// seen with the first event after it (the click that made it, the page's own changes), and the page's history methods
+// the address of every upload holds anyway). It compares the path whenever it records something and before each flush,
+// so a navigation is seen with the first event after it or on the next timer/exit flush, and the page's history methods
 // are left as they are. A path record is activity, as PostHog's $pageview is (session.js).
 
 var path = null // the path of the last page view; null until the page record is made
+var since = 0 // earliest valid time for the next path record (monotonic with the last page view)
+var lastRaw = -1 // latest raw input timestamp seen on the current path
 
 C.navigation = {
   /** From now on a new path is a page view (cake_main.js, right after the page record). */
   start: function () {
     path = location.pathname
+    since = C.now()
+    lastRaw = -1
   },
-  /** A path record when the path changed since the last page view. */
-  check: function () {
-    if (path === null || location.pathname === path) return
+  /** A path record when the path changed since the last page view. `at`: a raw event's timestamp, bounded to
+   * [since, now] and strictly after any raw input seen on the previous path, so the path record neither lands after
+   * the event that triggered it nor steals an event from the previous route. */
+  check: function (at) {
+    if (path === null) return
+    if (location.pathname === path) {
+      if (typeof at === 'number' && at > lastRaw && at <= C.now()) lastRaw = at
+      return
+    }
     path = location.pathname
-    C.push('x', { t: C.now(), ty: CFG.navigation.record, p: path })
+    var now = C.now()
+    var t = typeof at === 'number' && at >= since && at > lastRaw && at <= now ? at : now
+    since = t
+    lastRaw = typeof at === 'number' && at >= 0 && at <= now ? at : -1
+    C.push('x', { t: t, ty: CFG.navigation.record, p: path })
   }
 }
   }).call(SCOPE)
@@ -1843,6 +1857,7 @@ var accepted = { e: 0, r: 0, x: 0 }
 var dropped = { e: 0, r: 0, x: 0, b: 0 }
 var header = null
 var endpoint = null
+var batchUrl = null
 var seq = 0
 var interval = CFG.batch.interval_min_ms
 var timer = null
@@ -1856,12 +1871,17 @@ function emptyRecords() {
   return { e: [], r: [], x: [] }
 }
 
+function currentUrl() {
+  return location.origin + location.pathname + location.search
+}
+
 /** Adds one record to the buffer. Over the per-page limit or CFG.batch.max_record_bytes it is counted, not kept; a
  * replay event while the tab is idle is dropped, and an activity record may first begin a new session (session.js). */
 C.push = function (stream, record) {
   if (C.off) return
-  C.navigation.check()
+  if (C.navigation) C.navigation.check(stream === 'r' && record ? record.t : undefined)
   if (!C.session.admit(stream, record)) return
+  batchUrl = currentUrl()
   if (accepted[stream] >= CFG.limits.records_per_page[stream]) {
     dropped[stream]++
     return
@@ -1897,6 +1917,10 @@ C.flushSoon = function (why) {
 C.flush = function (why) {
   sizeFlushQueued = false
   if (C.off || !header) return false
+  if (why !== CFG.session.flush_why) {
+    if (C.navigation) C.navigation.check()
+    batchUrl = currentUrl()
+  }
   var exit = why === EXIT
   if (exit) sendCompressingPlain()
   var groups = takeGroups()
@@ -1912,6 +1936,7 @@ C.transport = {
   start: function (url, fixedHeader) {
     endpoint = url
     header = fixedHeader
+    batchUrl = currentUrl()
     C.onStop(function () {
       clearTimeout(timer)
     })
@@ -1981,7 +2006,7 @@ function makeBatch(records, why) {
   })
   head.seq = seq++
   head.t = C.now()
-  head.u = location.origin + location.pathname + location.search
+  head.u = why === CFG.session.flush_why && batchUrl ? batchUrl : currentUrl()
   head.why = why
   var token = C.token.pending()
   if (token) head.st = token

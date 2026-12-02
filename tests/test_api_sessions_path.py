@@ -4,8 +4,8 @@ from unittest import mock
 
 import visit_rows
 from api_client import Client
-from web_uploads import KEY, MINUTE_MS, T0, UA_MAC_CHROME, WebCase, upload
-from agentcake import space
+from web_uploads import KEY, MINUTE_MS, T0, UA_MAC_CHROME, WebCase, page_record, upload
+from agentcake import judging, space
 from agentcake.api import answers, periods
 
 CHECKOUT = "/demo/checkout"
@@ -113,3 +113,50 @@ class VisitedPaths(WebCase):
                                           "agent_only": 1, "human_agent": 1, "thin": 0})
         self.assertEqual(second["counts"], first["counts"])
         self.assertEqual(set(first["agent_names"]), {"Muse", "Comet"})
+
+    def test_spa_single_batch_routes_agree_across_overview_web_funnel_sessions_and_detail(self):
+        tab, pv = f"{99:032x}", f"{199:032x}"
+        body = upload(0, T0 + 4_500, tab=tab, pv=pv, activity=False, url=SHOP + "/pricing")
+        body["bs"] = tab
+        body["x"] = [
+            {**page_record(T0), "p": "/"},
+            {"t": T0 + 1_000, "ty": "path", "p": "/pricing"},
+            {"t": T0 + 2_000, "ty": "path", "p": "/signup"},
+            {"t": T0 + 3_000, "ty": "path", "p": "/checkout"},
+            {"t": T0 + 4_000, "ty": "path", "p": "/pricing"},
+        ]
+        body["r"] = [
+            {"t": T0 + 500, "ty": "click", "s": "#hero", "cx": 10, "cy": 10, "tr": 1},
+            {"t": T0 + 1_500, "ty": "click", "s": "#plan", "cx": 10, "cy": 10, "tr": 1},
+            {"t": T0 + 2_500, "ty": "click", "s": "#create", "cx": 10, "cy": 10, "tr": 1},
+            {"t": T0 + 3_500, "ty": "click", "s": "#pay", "cx": 10, "cy": 10, "tr": 1},
+            {"t": T0 + 4_200, "ty": "click", "s": "#compare", "cx": 10, "cy": 10, "tr": 1},
+        ]
+        self.post(body)
+        self.con.execute(
+            "UPDATE sessions SET start_ms=?, verdict_class='human', judged_ms=end_ms + 1, "
+            "first_action_ms=?, last_action_ms=?, model_version=? WHERE id=?",
+            (T0, T0, T0 + 4_500, judging.model_version(), tab))
+        visit_rows.refreshed(self.con)
+
+        overview = self.get("/api/overview", range="all")
+        self.assertEqual(overview["page_views"]["all"], 5)
+        self.assertEqual(overview["pages_per_session"]["all"], 5.0)
+
+        web = self.get("/api/web", range="all")
+        checkout_row = next(row for row in web["paths"] if row["path"] == "/checkout")
+        self.assertEqual((checkout_row["human"] + checkout_row["agent"], checkout_row["page_views"]), (1, 1))
+
+        funnel = self.get("/api/funnel", range="all", step=["/", "/pricing", "/signup", "/checkout"])
+        self.assertEqual([step["human"] + step["agent"] for step in funnel["steps"]], [1, 1, 1, 1])
+
+        listed = self.sessions("/checkout", range="all")
+        self.assertEqual(listed["total"], 1)
+        self.assertEqual(listed["results"][0]["pages"], 5)
+
+        detail = self.get(f"/api/session/{tab}")
+        self.assertEqual(detail["session"]["pages"], 5)
+        self.assertEqual(len(detail["pages"]), 5)
+        self.assertEqual([p["path"] for p in detail["pages"]], ["/", "/pricing", "/signup", "/checkout", "/pricing"])
+        clicks = [a for a in detail["actions"] if not a["what"].startswith("Open ")]
+        self.assertEqual([a["page"] for a in clicks], ["/", "/pricing", "/signup", "/checkout", "/pricing"])

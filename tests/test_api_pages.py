@@ -4,14 +4,14 @@ took them.
 
     python3 -I -m unittest discover -s tests -p test_api_pages.py -v      (from the AgentCake folder)
 
-Sessions are written into a scratch CAKE_HOME the way collect and judging.py leave them: cake.js's page records in the
-signals stream, its raw input, a batch row per upload with the page's address then (batches.url), the verdict's
-segments. A page view is a page; a single-page app's new address is a new page from the first batch that carries it;
-a session with nothing to go by has one page, its own address. A page lasts until the next one opens, the last one
-until the session's end. Who acted on a page is named as the session categories name it: a human, an agent
-only, both (human_agent), unknown; a page without actions takes who acted when it opened. A cake 0.3.x recording's pages are its rrweb
-Meta events. The counts hold every action, not only the ones "All actions" lists. The fixed test library's recorded
-sessions answer the contract with pages that add up.
+Sessions are written into a scratch CAKE_HOME the way collect and judging.py leave them: cake.js's page and path
+records in the signals stream, its raw input, a batch row per upload with the page's address then (batches.url), the
+verdict's segments. A page view is a page; a single-page app's new path is a new page from its path record (or from
+the first batch carrying a new address or query in older recordings); a session with nothing to go by has one page,
+its own address. A page lasts until the next one opens, the last one until the session's end. Who acted on a page is
+named as the session categories name it: a human, an agent only, both (human_agent), unknown; a page without actions
+names nobody (None). A cake 0.3.x recording's pages are its rrweb Meta events. The counts hold every action, not only
+the ones "All actions" lists. The fixed test library's recorded sessions answer the contract with pages that add up.
 """
 import os
 import sys
@@ -44,17 +44,21 @@ class Recorded(unittest.TestCase):
         self.addCleanup(self.con.close)
         self.client = Client()
 
-    def record(self, sid, verdict_class, views=(), inputs=(), runs=(), last_ms=None, url=None):
+    def record(self, sid, verdict_class, views=(), inputs=(), runs=(), last_ms=None, url=None, signals=()):
         """views: (pv, page record time or None, [(batch time, address)]); inputs: (time, raw type, pv);
-        runs: (start, end, actor). The session's last action is last_ms (default: its last input)."""
+        runs: (start, end, actor); signals: (time, env record dict, pv). The session's last action is last_ms."""
         times = [t for _, start, batches in views for t in [start] + [b for b, _ in batches] if t is not None]
+        times += [t for t, _, _ in signals if t is not None]
         last = last_ms if last_ms is not None else max([t for t, _, _ in inputs] + times + [T0])
         for pv, start, batches in views:
             if start is not None:
                 streams.append(self.con, sid, "env", [(start, {"t": start, "ty": "page", "n": 1}, pv)], last)
             for seq, (t, address) in enumerate(batches):
+                recv = T0 if t is None else t
                 self.con.execute("INSERT INTO batches(session_id, pv, seq, recv_ms, t, url, why, n_rrweb, n_raw, n_env) "
-                                 "VALUES(?, ?, ?, ?, ?, ?, 'timer', 0, 0, 0)", (sid, pv, seq, t, t, SITE + address))
+                                 "VALUES(?, ?, ?, ?, ?, ?, 'timer', 0, 0, 0)", (sid, pv, seq, recv, t, SITE + address))
+        if signals:
+            streams.append(self.con, sid, "env", list(signals), last)
         if inputs:
             streams.append(self.con, sid, "raw", [(t, {"t": t, "ty": ty, "s": "#target"}, pv) for t, ty, pv in inputs],
                            last)
@@ -119,6 +123,178 @@ class SinglePageApp(Recorded):
         self.assertEqual(listed[0]["what"], OPEN + "/app")
         self.assertEqual([listed[ms]["page"] for ms in (5_000, 7_000, 11_000)], ["/app", "/app/cart", "/app?tab=2"],
                          "every action names the page it was taken on")
+
+    def test_multiple_spa_paths_in_one_batch_keep_every_route_and_attribute_clicks(self):
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                   (T0 + 1_000, {"t": T0 + 1_000, "ty": "path", "p": "/pricing"}, "pv1"),
+                   (T0 + 2_000, {"t": T0 + 2_000, "ty": "path", "p": "/signup"}, "pv1"),
+                   (T0 + 3_000, {"t": T0 + 3_000, "ty": "path", "p": "/checkout"}, "pv1"),
+                   (T0 + 4_000, {"t": T0 + 4_000, "ty": "path", "p": "/pricing"}, "pv1")]
+        inputs = [(T0 + 500, "click", "pv1"), (T0 + 1_500, "click", "pv1"), (T0 + 2_500, "click", "pv1"),
+                  (T0 + 3_500, "click", "pv1"), (T0 + 4_200, "click", "pv1")]
+        self.record("spa-one-batch", "human", views=[("pv1", None, [(T0 + 4_500, "/pricing")])],
+                    inputs=inputs, signals=signals, last_ms=T0 + 4_500)
+        body = self.detail("spa-one-batch")
+        self.assertEqual(body["session"]["pages"], 5)
+        self.assertEqual(body["pages"], [page("/", 0, 1_000, 1, "human"),
+                                         page("/pricing", 1_000, 1_000, 1, "human"),
+                                         page("/signup", 2_000, 1_000, 1, "human"),
+                                         page("/checkout", 3_000, 1_000, 1, "human"),
+                                         page("/pricing", 4_000, 500, 1, "human")])
+        clicks = [a for a in body["actions"] if not a["what"].startswith(OPEN)]
+        self.assertEqual([a["page"] for a in clicks], ["/", "/pricing", "/signup", "/checkout", "/pricing"])
+        self.assertEqual(body["actions"][0]["what"], OPEN + "/")
+
+    def test_returning_to_previous_route_within_one_batch_keeps_the_round_trip(self):
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                   (T0 + 1_000, {"t": T0 + 1_000, "ty": "path", "p": "/pricing"}, "pv1"),
+                   (T0 + 2_000, {"t": T0 + 2_000, "ty": "path", "p": "/"}, "pv1")]
+        self.record("spa-return", "human",
+                    views=[("pv1", None, [(T0 + 500, "/"), (T0 + 2_500, "/")])],
+                    inputs=[(T0 + 200, "click", "pv1"), (T0 + 1_500, "click", "pv1"), (T0 + 2_200, "click", "pv1")],
+                    signals=signals, last_ms=T0 + 2_500)
+        body = self.detail("spa-return")
+        self.assertEqual(body["pages"], [page("/", 0, 1_000, 1, "human"),
+                                         page("/pricing", 1_000, 1_000, 1, "human"),
+                                         page("/", 2_000, 500, 1, "human")])
+        clicks = [a for a in body["actions"] if not a["what"].startswith(OPEN)]
+        self.assertEqual([a["page"] for a in clicks], ["/", "/pricing", "/"])
+
+    def test_spa_path_enriches_query_without_duplicating_and_keeps_query_only_changes(self):
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                   (T0 + 2_000, {"t": T0 + 2_000, "ty": "path", "p": "/item"}, "pv1")]
+        self.record("spa-query", "human",
+                    views=[("pv1", None, [(T0 + 500, "/"), (T0 + 2_500, "/item?id=7"), (T0 + 5_000, "/item?id=8")])],
+                    inputs=[(T0 + 1_000, "click", "pv1"), (T0 + 2_200, "click", "pv1"), (T0 + 5_500, "click", "pv1")],
+                    signals=signals, last_ms=T0 + 5_500)
+        body = self.detail("spa-query")
+        self.assertEqual(body["pages"], [page("/", 0, 2_000, 1, "human"),
+                                         page("/item?id=7", 2_000, 3_000, 1, "human"),
+                                         page("/item?id=8", 5_000, 500, 1, "human")])
+        clicks = [a for a in body["actions"] if not a["what"].startswith(OPEN)]
+        self.assertEqual([a["page"] for a in clicks], ["/", "/item?id=7", "/item?id=8"])
+
+    def test_fast_spa_redirect_before_first_batch_preserves_landing_and_query(self):
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                   (T0 + 20, {"t": T0 + 20, "ty": "path", "p": "/login"}, "pv1")]
+        self.record("spa-redirect", "human",
+                    views=[("pv1", None, [(T0 + 50, "/login?next=/")])],
+                    inputs=[(T0 + 100, "click", "pv1")], signals=signals, last_ms=T0 + 100)
+        body = self.detail("spa-redirect")
+        self.assertEqual(body["pages"], [page("/", 0, 20, 0, None), page("/login?next=/", 20, 80, 1, "human")])
+        self.assertEqual(body["actions"][0]["what"], OPEN + "/")
+        self.assertEqual(body["actions"][1]["page"], "/login?next=/")
+
+    def test_sub_millisecond_float_timestamps_separate_actions_across_route_change(self):
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                   (T0 + 2_000.8, {"t": T0 + 2_000.8, "ty": "path", "p": "/pricing"}, "pv1")]
+        self.record("spa-float", "human",
+                    views=[("pv1", None, [(T0 + 500, "/")])],
+                    inputs=[(T0 + 2_000.2, "click", "pv1"), (T0 + 2_000.8, "click", "pv1")],
+                    signals=signals, last_ms=T0 + 3_000)
+        body = self.detail("spa-float")
+        self.assertEqual([(p["path"], p["actions"]) for p in body["pages"]], [("/", 1), ("/pricing", 1)])
+        clicks = [a for a in body["actions"] if not a["what"].startswith(OPEN)]
+        self.assertEqual([a["page"] for a in clicks], ["/", "/pricing"])
+
+    def test_exact_timestamp_tie_keeps_open_on_initial_page_and_actions_on_new_route(self):
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                   (T0, {"t": T0, "ty": "path", "p": "/dashboard"}, "pv1")]
+        self.record("spa-tie", "human",
+                    views=[("pv1", None, [(T0 + 500, "/dashboard")])],
+                    inputs=[(T0 + 1_000, "click", "pv1")], signals=signals, last_ms=T0 + 1_000)
+        body = self.detail("spa-tie")
+        self.assertEqual(body["pages"], [page("/", 0, 0, 0, None), page("/dashboard", 0, 1_000, 1, "human")])
+        self.assertEqual(body["actions"][0]["what"], OPEN + "/")
+        self.assertEqual(body["actions"][0]["page"], "/")
+        self.assertEqual(body["actions"][1]["page"], "/dashboard")
+
+    def test_scroll_and_keyboard_actions_do_not_merge_across_spa_route_change(self):
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                   (T0 + 1_200, {"t": T0 + 1_200, "ty": "path", "p": "/pricing"}, "pv1"),
+                   (T0 + 3_200, {"t": T0 + 3_200, "ty": "path", "p": "/signup"}, "pv1")]
+        inputs = [(T0 + 1_000, "wheel", "pv1"), (T0 + 1_400, "wheel", "pv1"),
+                  (T0 + 3_000, "keydown", "pv1"), (T0 + 3_400, "input", "pv1")]
+        self.record("spa-merge", "human", views=[("pv1", None, [(T0 + 4_000, "/signup")])],
+                    inputs=inputs, signals=signals, last_ms=T0 + 4_000)
+        body = self.detail("spa-merge")
+        self.assertEqual([(p["path"], p["actions"]) for p in body["pages"]], [("/", 1), ("/pricing", 2), ("/signup", 1)])
+        taken = [(a["at_ms"], a["page"]) for a in body["actions"] if not a["what"].startswith(OPEN)]
+        self.assertEqual(taken, [(1_000, "/"), (1_400, "/pricing"), (3_000, "/pricing"), (3_400, "/signup")])
+
+    def test_duplicate_paths_delayed_path_after_batch_and_untimed_first_batch(self):
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                   (T0 + 1_000, {"t": T0 + 1_000, "ty": "path", "p": "/a"}, "pv1"),
+                   (T0 + 1_500, {"t": T0 + 1_500, "ty": "path", "p": "/a"}, "pv1"),
+                   (T0 + 2_600, {"t": T0 + 2_600, "ty": "path", "p": "/pricing"}, "pv1")]
+        self.record("spa-dedup", "human", views=[("pv1", None, [(T0 + 2_500, "/pricing")])],
+                    signals=signals, last_ms=T0 + 3_000)
+        self.assertEqual([(p["path"], p["at_ms"]) for p in self.pages("spa-dedup")],
+                         [("/", 0), ("/a", 1_000), ("/pricing", 2_500)])
+        self.record("untimed-legacy", "human",
+                    views=[("pv1", None, [(None, "/legacy?x=1"), (T0 + 2_000, "/legacy/next")])],
+                    inputs=[(T0 + 500, "click", "pv1")], last_ms=T0 + 3_000)
+        self.assertEqual([p["path"] for p in self.pages("untimed-legacy")], ["/legacy?x=1", "/legacy/next"])
+        self.record("untimed-signal", "human", views=[("pv1", None, [(None, "/home?ref=mail")])],
+                    signals=[(T0, {"t": T0, "ty": "page", "n": 1, "p": "/home"}, "pv1")],
+                    inputs=[(T0 + 500, "click", "pv1")], last_ms=T0 + 1_000)
+        self.assertEqual([p["path"] for p in self.pages("untimed-signal")], ["/home?ref=mail"])
+
+    def test_continuation_session_with_rrweb_meta_does_not_duplicate_pages(self):
+        streams.append(self.con, "cont", "rrweb",
+                       [(T0, {"type": 4, "timestamp": T0, "data": {"href": SITE + "/pricing"}})], T0 + 1_000)
+        signals = [(T0, {"t": T0, "ty": "session", "why": "idle"}, "pv1"),
+                   (T0 + 500, {"t": T0 + 500, "ty": "path", "p": "/pricing"}, "pv1")]
+        self.record("cont", "human", views=[("pv1", None, [(T0 + 1_000, "/pricing")])],
+                    signals=signals, last_ms=T0 + 1_000)
+        body = self.detail("cont")
+        self.assertEqual([p["path"] for p in body["pages"]], ["/pricing"])
+        self.assertEqual(body["session"]["pages"], 1)
+        listed = self.client.get("/api/sessions", range="all")
+        self.assertEqual(listed.status, 200, listed.body)
+        row = next(r for r in listed.body["results"] if r["id"] == "cont")
+        self.assertEqual(row["pages"], 1)
+
+    def test_double_slash_path_and_invalid_batch_url_keep_true_routes(self):
+        self.record("dbl-slash", "human", views=[("pv1", None, [(T0 + 500, "//pricing")])],
+                    signals=[(T0, {"t": T0, "ty": "path", "p": "//pricing"}, "pv1")], last_ms=T0 + 1_000)
+        self.assertEqual([p["path"] for p in self.pages("dbl-slash")], ["//pricing"])
+        self.record("bad-url", "human",
+                    signals=[(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1")], last_ms=T0 + 1_000)
+        self.con.execute("INSERT INTO batches(session_id, pv, seq, recv_ms, t, url, why, n_rrweb, n_raw, n_env) "
+                         "VALUES('bad-url', 'pv1', 0, ?, ?, 'https://[', 'timer', 0, 0, 0)", (T0 + 500, T0 + 500))
+        self.con.commit()
+        body = self.detail("bad-url")
+        self.assertEqual(body["pages"][0]["path"], "/")
+        self.assertEqual(body["actions"][0]["what"], OPEN + "/")
+
+    def test_encoded_paths_query_changes_bool_time_and_untimed_first_batch_ordering(self):
+        self.record("enc", "human", views=[("pv1", None, [(T0 + 500, "/demo/order%2Fdetails?from=cart")])],
+                    signals=[(T0, {"t": T0, "ty": "page", "n": 1, "p": "/demo/order%2Fdetails"}, "pv1")],
+                    last_ms=T0 + 1_000)
+        self.assertEqual([p["path"] for p in self.pages("enc")], ["/demo/order%2Fdetails?from=cart"])
+
+        self.record("drop-q", "human", views=[("pv1", None, [(T0 + 500, "/item?id=7"), (T0 + 2_000, "/item")])],
+                    signals=[(T0, {"t": T0, "ty": "page", "n": 1, "p": "/item"}, "pv1")], last_ms=T0 + 3_000)
+        self.assertEqual([p["path"] for p in self.pages("drop-q")], ["/item?id=7", "/item"])
+
+        self.record("bare-q", "human", views=[("pv1", None, [(T0 + 500, "/app"), (T0 + 2_000, "/app?tab=2")])],
+                    signals=[(T0, {"t": T0, "ty": "page", "n": 1, "p": "/app"}, "pv1")], last_ms=T0 + 3_000)
+        self.assertEqual([p["path"] for p in self.pages("bare-q")], ["/app", "/app?tab=2"])
+
+        self.record("bool-t", "human", views=[("pv1", None, [(T0 + 2_000, "/next")])],
+                    signals=[(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"),
+                             (T0 + 1_500, {"t": True, "ty": "path", "p": "/next"}, "pv1")], last_ms=T0 + 2_000)
+        self.assertEqual([(p["path"], p["at_ms"]) for p in self.pages("bool-t")], [("/", 0), ("/next", 1_500)])
+
+        self.record("untimed-q2", "human", views=[("pv1", None, [(None, "/a?x=1"), (T0 + 2_000, "/a?x=2")])],
+                    signals=[(T0, {"t": T0, "ty": "page", "n": 1, "p": "/a"}, "pv1")], last_ms=T0 + 3_000)
+        self.assertEqual([p["path"] for p in self.pages("untimed-q2")], ["/a?x=1", "/a?x=2"])
+
+        self.record("untimed-cont", "human", views=[("pv1", None, [(None, "/a")])],
+                    signals=[(T0 + 2_000, {"t": T0 + 2_000, "ty": "path", "p": "/b"}, "pv1")],
+                    inputs=[(T0 + 500, "click", "pv1")], last_ms=T0 + 3_000)
+        self.assertEqual([p["path"] for p in self.pages("untimed-cont")], ["/a", "/b"])
 
 
 class WhoActed(Recorded):

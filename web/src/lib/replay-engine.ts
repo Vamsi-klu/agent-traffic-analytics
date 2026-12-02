@@ -5,7 +5,7 @@
 // data-label on rrweb's cursor; index.css draws the label in token colours). use-replay.ts wraps it for React. In a
 // session of more than one tab it plays one tab's replay on the session's clock, and says when it played to its end, so
 // the next tab's can take over.
-import type { Actor, ReplayChunk, ReplayEvent, ReplayInfo, Segment } from "@/data/types"
+import type { Actor, ReplayChunk, ReplayEvent, ReplayInfo, Segment, SessionPage } from "@/data/types"
 import { ChunkFeed } from "./chunk-feed"
 import { actorAt, addressAt, clampMs, firstPageIn, lastChunkFor, pagesIn, type PageAt } from "./replay-timing"
 import { loadPlayer, type Player, type Replayer } from "./rrweb-player"
@@ -35,6 +35,8 @@ type Options = {
   /** The session's length, and who acted when in what is played (the cursor's name). */
   durationMs: number
   segments: Segment[]
+  /** Pages opened in this replay's tab (for SPA routes that emit no rrweb Meta event). */
+  sessionPages?: readonly Pick<SessionPage, "at_ms" | "path">[]
   /** The cursor's label for each actor ("Claude in Chrome", "A human", "Unknown"). */
   labels: Record<Actor, string>
   fetchChunk(n: number): Promise<ReplayChunk>
@@ -178,7 +180,7 @@ export class ReplayEngine {
   /** The time, the page's address and the cursor's owner for a moment. */
   private show(ms: number) {
     this.o.on.time(ms)
-    this.o.on.address(addressAt(this.pages, ms, this.replay.start_url))
+    this.o.on.address(addressAt(this.pages, ms, this.replay.start_url, this.o.sessionPages))
     const paged = ms >= this.firstPageMs
     if (paged !== this.pageShown) { this.pageShown = paged; this.o.on.page(paged) }
     const who = actorAt(this.o.segments, ms)
