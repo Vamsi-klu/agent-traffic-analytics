@@ -33,8 +33,7 @@ from agentcake.detect import env_rules, verdict  # noqa: E402
 ZERO_PRESSURE, WHOLE_PIXELS = "env.auto.zero-pressure-press", "env.auto.whole-pixel-pointer"
 FAMILY = (ZERO_PRESSURE, WHOLE_PIXELS)
 SAME_CAUSE = ("env.auto.cdp-runtime-leak", "env.auto.cdp-binding-globals", "env.auto.chromium-only-brand",
-              "env.auto.plugins-empty", "env.ext.closed-shadow-host", "env.auto.legacy-automation-globals",
-              "env.cloud.linux-swiftshader")
+              "env.auto.plugins-empty", "env.auto.legacy-automation-globals", "env.cloud.linux-swiftshader")
 OTHER_KINDS = ("env.auto.chrome-object-missing", "env.spoof.webdriver-getter-patched", "env.auto.languages-empty")
 AGENT_CLASSES = ("agent", "mixed")
 ASSISTIVE = {"keys": 6, "pointer_moves": 0}

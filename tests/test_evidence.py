@@ -10,7 +10,7 @@ request's Signature-Agent; a phone or tablet, and whether its records fit a real
 out; a cake 0.3.4 visit's User-Agent and
 server half. The addresses are the first of a published range (as a load balancer would give them).
 """
-import http.client, json, os, sys, tempfile, unittest
+import http.client, json, os, sys, tempfile, time, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -85,8 +85,20 @@ class Pages(EvidenceCase):
         case, raw, rrweb = self.evidence()
         self.assertEqual(case["pages"], [{"t": T0, "sp": "prefetch", "prerendered": False, "shown": True},
                                          {"t": T0 + 9 * S, "sp": None, "prerendered": True, "shown": False}])
-        self.assertEqual((len(raw), rrweb), (6, None))
+        self.assertEqual((len(raw), rrweb), (3, None), "the page never shown is no behaviour")
         self.assertEqual(case["mode"], "local")
+
+    def test_a_prerendered_page_its_page_record_saw_visible_was_shown(self):
+        """A page record made after the prerender was shown says so (vis "visible", the navigation still "prerender"):
+        the page was shown though no raw record came with it; a "prerendering" that is not true is no prerender."""
+        shown = page_batch(PV1, 1, T0, r=[])
+        shown["x"][0].update(nav="prerender", prerendering=False, vis="visible")
+        self.post(shown, T0)
+        unsure = page_batch(PV2, 2, T0 + 9 * S, r=[])
+        unsure["x"][0].update(prerendering="false", vis="hidden")
+        self.post(unsure, T0 + 9 * S)
+        case, _, _ = self.evidence()
+        self.assertEqual([(page["prerendered"], page["shown"]) for page in case["pages"]], [(True, True), (False, True)])
 
     def test_a_page_view_that_reused_a_token_has_no_server_half_of_its_own(self):
         token = self.token(T0, sp="prefetch")
@@ -94,6 +106,38 @@ class Pages(EvidenceCase):
         self.post(page_batch(PV2, 2, T0 + 9 * S, token=token), T0 + 9 * S)  # a stored copy of the page: same token
         case, _, _ = self.evidence()
         self.assertEqual([page["sp"] for page in case["pages"]], ["prefetch", None])
+
+    def test_a_server_half_made_for_another_browser_is_not_the_visitors(self):
+        """A shared cache gave this visitor a page, and its token, made for a crawler's request: the upload's
+        User-Agent is not the token's (srv.ua_match 0), so the server half is someone else's and is not read."""
+        self.post(page_batch(PV1, 1, T0, token=self.token(T0, ua=GPTBOT, sp="prerender")), T0)
+        self.post(page_batch(PV1, 1, T0, sid=OTHER, token=self.token(T0 + 1, ua=CHROME)), T0 + 1)
+        cached, _, _ = self.evidence()
+        own, _, _ = self.evidence(OTHER)
+        self.assertEqual((cached["pages"][0]["sp"], cached["user_agents"]["server"]), (None, []))
+        self.assertEqual(own["user_agents"]["server"], [CHROME])
+
+    def test_what_rule_0_leaves_out_names_no_one_and_is_no_behaviour(self):
+        """A prefetch's server half is not used, and a page prerendered and never shown is left out (verdict.py rule
+        0): neither gives a User-Agent, a signer or a phone, and the never-shown page's records are no input."""
+        phone = {"userAgent": CHROME, "platform": "iPhone", "anyPointer": ["coarse"], "maxTouchPoints": 5, "mobile": True}
+        signed = self.token(T0, ua=CHROME, sp="prefetch", sg={"a": '"https://chatgpt.com"', "s": False, "i": False})
+        self.post(page_batch(PV1, 1, T0, token=signed), T0)
+        self.post(page_batch(PV2, 2, T0 + 9 * S, prerendering=True, shown=False, env=dict(phone, userAgent=GPTBOT)),
+                  T0 + 9 * S)
+        case, raw, _ = self.evidence()
+        self.assertEqual((case["user_agents"]["page"], case["user_agents"]["server"]), ([CHROME], []))
+        self.assertNotIn("server", case["signatures"])
+        self.assertFalse(case["touch"])
+        self.assertEqual({record["pg"] for record in raw}, {PV1})
+
+    def test_raw_records_carry_their_page_view(self):
+        """The model's checks of one page (the clock's resolution, the pointer's screen offset) read each raw record's
+        page view (pg), as the evaluation's sessions give it."""
+        self.post(page_batch(PV1, 1, T0), T0)
+        self.post(page_batch(PV2, 2, T0 + 9 * S), T0 + 9 * S)
+        _, raw, _ = self.evidence()
+        self.assertEqual([record["pg"] for record in raw], [PV1] * 3 + [PV2] * 3)
 
     def test_the_server_half_is_read_as_the_page_request(self):
         landing = self.token(T0, sf={"s": "cross-site", "m": "navigate", "d": "document", "u": None})
@@ -262,6 +306,25 @@ class ServerMode(EvidenceCase):
         self.assertEqual((signatures["collector"].outcome, signatures["collector"].code,
                           signatures["collector"].claimed), ("declared", "claim-only", "chatgpt.com"))
         self.assertEqual((signatures["server"].outcome, signatures["server"].claimed), ("declared", "chatgpt.com"))
+
+    def test_a_session_cut_after_30_idle_minutes_has_its_own_signature_check(self):
+        """collect remembers a session's first checked signature; a tab's batch after 30 idle minutes begins another
+        session (session_split.py), which is checked on its own, not given the tab's earlier session's result."""
+        claim = '"https://chatgpt.com"'
+        keyid = lists.current().key_directories()["chatgpt.com"][0]["kid"]
+        created = int(time.time())
+        bad = {"Host": "shop.example", "Signature-Agent": claim, "Signature": "sig1=:" + "A" * 86 + "==:",
+               "Signature-Input": f'sig1=("@authority" "signature-agent");created={created};expires={created + 60};'
+                                  f'keyid="{keyid}";alg="ed25519";tag="web-bot-auth"'}
+        self.post(page_batch(PV1, 1, T0), T0, public=True, **bad)
+        later = T0 + 31 * 60 * S
+        again = page_batch(PV1, 1, later, why="timer")
+        again.update(seq=1, x=[])
+        self.post(again, later, public=True, **{"Host": "shop.example", "Signature-Agent": claim})
+        first, cut = [sid for (sid,) in self.con.execute(
+            "SELECT session_id FROM session_web WHERE tab_id=? ORDER BY active_from", (SID,))]
+        self.assertEqual(self.evidence(first)[0]["signatures"]["collector"].outcome, "invalid")
+        self.assertEqual(self.evidence(cut)[0]["signatures"]["collector"].code, "claim-only")
 
     def test_overlapping_published_ranges_survive_collect_and_verify_gptbot(self):
         address = shared_address(lists.current(), "openai-searchbot", "openai-gptbot")

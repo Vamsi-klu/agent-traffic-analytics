@@ -10,6 +10,7 @@ Apache LogFormat is compiled the same way; a format without what matching needs 
 User-Agent) is refused. The recommended formats are the ones docs/*.example show.
 """
 import functools
+import json
 import os
 import re
 import sys
@@ -195,10 +196,23 @@ class RecommendedFormats(unittest.TestCase):
         self.assertEqual(log_formats.logged_headers("caddy-json"), send)
         self.assertEqual(log_formats.logged_headers("combined"), ["user-agent"])
         self.assertEqual(log_formats.logged_headers("combined", []), ["user-agent"])
-        network = set(env_rules.load_rules().signals["network_headers"])
+        table = env_rules.load_rules()
+        network = set(table.signals["network_headers"])
+        # No log format records Sec-Purpose. A rule may read it only as a header known to be missing ("eq": null),
+        # so on a page request from an imported log, where an unlogged header stays absent, the rule stays unknown:
+        # env.auto.referrer-on-direct-open needs the server middleware's token. Every other header a rule reads, each
+        # recommended format logs.
+        unlogged = {"sec-purpose"}
+        self.assertLessEqual(unlogged, network)
+        reads = json.dumps([rule.match for rule in table.rules])
+        for header in unlogged:
+            conditions = re.findall(r'\{"path": "nav\.headers\.%s"[^}]*\}' % re.escape(header), reads)
+            self.assertTrue(conditions, header)
+            self.assertEqual(set(conditions), {'{"path": "nav.headers.%s", "eq": null}' % header}, header)
         for name in ("nginx-agentcake", "apache-agentcake", "caddy-json"):
             logged = log_formats.logged_headers(name)
-            self.assertTrue(network <= set(logged), name)
+            self.assertTrue(network - unlogged <= set(logged), name)
+            self.assertFalse(unlogged & set(logged), name)
             if name != "caddy-json":
                 self.assertEqual(logged, [h for h in send if h in log_formats.named(name).logged])
 

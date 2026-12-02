@@ -21,6 +21,7 @@ network is the first tab's that has one); replay is the first tab's, with the se
 
     detail(con, summary, parts, named) -> SessionDetail   summary: the session's row (rows.py); parts: tabs.parts()
 """
+import bisect
 import json
 
 from agentcake import activity, streams
@@ -30,7 +31,7 @@ from agentcake.api.segmenter import Event
 from agentcake.session_replay import STREAM
 
 RAW = "raw"  # the stream cake.js's raw input records are kept in (upload.RECORD_FIELDS)
-HUMAN_AGENT, UNSURE = "human_agent", "unsure"
+HUMAN_AGENT, UNSURE, HUMAN, AGENT = "human_agent", "unsure", "human", "agent"
 TAB_REPLAY = ("start_ms", "start_url", "chunks", "missing")  # a tab's own part of a replay's info (web: TabReplay)
 
 
@@ -39,12 +40,14 @@ def detail(con, summary, parts, named):
     shown = [_seen(con, part, epoch, length) for part in parts]
     rests = _verdict_tab(parts, shown, summary["verdict"])
     acting = _acting(parts, summary["verdict"])
-    crossed = _crossings(shown, epoch, length, acting) if summary["agent_turns"] == HUMAN_AGENT else {}
+    moments = _crossings(shown, acting) if summary["agent_turns"] == HUMAN_AGENT else {}
+    crossed = {index: [{"at_ms": _at(t, epoch, length), "to": who} for t, who, _ in found]
+               for index, found in moments.items()}
     handoffs = [handoff for index, one in enumerate(shown) for handoff in one.handoffs + crossed.get(index, [])]
     pages = _in_time([dict(page, tab=part.tab) for part, one in zip(parts, shown) for page in one.pages])
     body = {"session": dict(summary, duration_ms=length, pages=len(pages),
                             share=actions.share([action for one in shown for action in one.found])),
-            "title": _title(con, summary, parts, shown, rests, acting),
+            "title": _title(con, summary, parts, shown, rests, acting, moments),
             "summary": shown[rests].summary,
             "percent": shown[rests].percent,
             "timeline": {"duration_ms": length,
@@ -92,16 +95,17 @@ def _acting(parts, verdict):
     return {index for index, part in enumerate(parts) if part.verdict != one_tab.BOT or verdict == one_tab.BOT}
 
 
-def _title(con, summary, parts, shown, rests, acting):
+def _title(con, summary, parts, shown, rests, acting, moments):
     """Who acted, in one line, over the acting tabs' turns in time order (session.title with the session's merged
     class: a session on thin evidence says why its tabs were); an agent acted when it acted in any tab. Within a tab its
     turns are the ones its own judge handed over (session.told, as a session of one tab tells them); from one tab to
-    another every change is told. Each turn's agent is its tab's own (session.title's agents): a named agent is one
-    agent in every tab, an unnamed one only within its tab."""
+    another every change is told, a turn cut where another tab's actor handed it back (moments: _crossings()), as the
+    timeline marks it. Each turn's agent is its tab's own (session.title's agents): a named agent is one agent in every
+    tab, an unnamed one only within its tab."""
     merged = con.execute("SELECT verdict_class FROM visits WHERE id=?", (summary["id"],)).fetchone()[0]
     told = sorted((((turn["start"], turn["end"], turn["who"]), _agent_of(part))
                    for index, (part, one) in enumerate(zip(parts, shown)) if index in acting
-                   for turn in one_tab.told(one.runs, one.judged)),
+                   for turn in _cut(one_tab.told(one.runs, one.judged), moments.get(index, ()))),
                   key=lambda item: item[0])  # by the turn alone: tabs' turns of one moment keep the tabs' order
     lead = summary["agent"] or next((visits.who_of(part.verdict, part.detail) for part in parts
                                      if part.verdict == summary["verdict"]), None)
@@ -123,17 +127,73 @@ def _called(part):
     return visits.session_agent_fields(visits.called_of(part.verdict, part.detail))
 
 
-def _crossings(shown, epoch, length, acting):
-    """{tab index: [Handoff]}: where the actor changes from one acting tab's run to a run of another (unsure runs
-    skipped), on the tab the new actor acts in; a change within one tab is that tab's own judge's to mark."""
-    merged = sorted((t_start, who, index) for index, one in enumerate(shown) if index in acting
-                    for t_start, _, who in one.runs if who != UNSURE)
-    found, current = {}, None
-    for t_start, who, index in merged:
-        if current is not None and who != current[0] and index != current[1]:
-            found.setdefault(index, []).append({"at_ms": _at(t_start, epoch, length), "to": who})
+def _crossings(shown, acting):
+    """{tab index: [(t, who, by an action)]}: where the actor changes from one acting tab to another (unsure runs and
+    actions skipped), on the tab the new actor acts in. A tab's own change of actor (_starts()) is its judge's to mark:
+    the turn moves at the judge's moment, with no mark from here. Another run start of another actor in another tab
+    takes the turn over at its start. An actor's own actions keep the turn where it is. Once every run of the actor who
+    has the turn has ended, in whichever tab, the first action of another actor in another tab takes the turn back (a
+    human's run in one tab can hold an agent's run in another, and the human's later actions begin no run); an action
+    before then is no hand-off: they acted side by side."""
+    events = []
+    for index, one in enumerate(shown):
+        if index in acting:
+            events += _starts(one, index)
+            events += [(action.t, 1, action.who, index, action.t, False) for action in one.found
+                       if action.kind != actions.OPEN and action.who in (HUMAN, AGENT)]
+    found, current, ends = {}, None, {}  # who has the turn, in which tab; each actor's latest run end so far
+    for t, is_action, who, index, end, own in sorted(events):
+        ends[who] = max(ends.get(who, end), end)
+        if current is not None:
+            was, tab = current
+            if who == was:
+                current = current if is_action else (who, index)
+                continue
+            if index != tab and not own:
+                if is_action and t <= ends[was]:
+                    continue  # side by side
+                found.setdefault(index, []).append((t, who, bool(is_action)))
         current = (who, index)
     return found
+
+
+def _starts(one, index):
+    """A tab's runs with an action as turn events (t, 0, who, tab, end, own); a run without one (its actor only moved
+    the pointer) is no turn, as its judge tells none. When the tab's timeline marks its own hand-offs, a run whose actor
+    differs from the tab's previous run's is the tab's own change: it begins at its judge's moment (one.judged, to the
+    fraction of a millisecond: after the previous run's end, at most at this run's end), or at its start for a verdict
+    kept before the judge kept them (its timeline then marks run starts). Any other run begins at its start."""
+    marks = None if one.judged is None else sorted((handoff["t"], handoff["to"]) for handoff in one.judged)
+    acted = sorted(action.t for action in one.found if action.kind != actions.OPEN)
+    out, before = [], None
+    for t_start, t_end, who in one.runs:
+        first = bisect.bisect_left(acted, t_start)
+        if who == UNSURE or first == len(acted) or acted[first] > t_end:
+            continue
+        own = None
+        if one.handoffs and before is not None and who != before[0]:
+            own = t_start if marks is None else next((t for t, to in marks if to == who and before[1] < t <= t_end),
+                                                     None)
+        out.append((t_start if own is None else own, 0, who, index, t_end, own is not None))
+        before = (who, t_end)
+    return out
+
+
+def _cut(turns, moments):
+    """A tab's turns (session.told), each cut where another tab's actor handed the turn back to its actor (a moment of
+    _crossings() inside it: told() joins one actor's runs across an unsure stretch), and a turn of its own for a return
+    by an action that no turn of that actor holds (after the tab's last run): the title tells each return, as the
+    timeline marks it."""
+    out = []
+    for turn in turns:
+        start = turn["start"]
+        for t in sorted(t for t, who, _ in moments if who == turn["who"] and turn["start"] < t <= turn["end"]):
+            out.append(dict(turn, start=start, end=t))
+            start = t
+        out.append(dict(turn, start=start))
+    out += [{"who": who, "start": t, "end": t, "agent": None} for t, who, by_action in moments
+            if by_action and not any(turn["who"] == who and turn["start"] <= t <= turn["end"] for turn in turns)]
+    return out
 
 
 def _actions(parts, shown, epoch):
@@ -178,6 +238,7 @@ def _follow(con, parts, epoch, length):
 
 def _activity(con, session_id):
     """activity.times() of one tab session: its page starts and its visitor's input (rrweb's for a 0.3.x recording)."""
-    raw = [json.loads(text) for _, _, text in streams.read_events(con, session_id, [RAW])]
+    raw = [record for record in (json.loads(text) for _, _, text in streams.read_events(con, session_id, [RAW]))
+           if actions.raw_type(record) is not None]  # another type is no input: without others, rrweb's input counts
     rrweb = [] if raw else [json.loads(text) for _, _, text in streams.read_events(con, session_id, [STREAM])]
     return activity.times(raw, rrweb, activity.page_starts(con, session_id))

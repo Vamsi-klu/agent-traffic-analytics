@@ -4,18 +4,20 @@ Name priority, highest first:
   1 verified: a Web Bot Auth signature checked with the signer's key, the operator's published range, reverse DNS;
   2 a page product rule (env_rules.json, kind product: Muse, Grok Bot, Codex, Cursor, Cloudflare Browser Run, ...);
   3 a self-reported name: the User-Agent, navigator.platform or Signature-Agent, when they agree;
-  4 an extension's own trace that points to its product (env.ext.closed-shadow-host: Claude in Chrome), once the
-    trace counts (it is soft: agent behaviour or another trace must back it);
+  4 an extension's own trace that points to its product, once the trace counts (a soft one: agent behaviour or
+    another trace must back it; env_rules.json has none since Claude in Chrome's became name-only, level 6);
   5 an automation tool's own trace (Playwright, Puppeteer or Selenium globals, the frames the DOM-lookup watch sees),
     the tool's User-Agent token, or, in a browser other traces show is automated (the row automated), a weak
     trace of the tool's defaults (Playwright's default page and screen, Puppeteer's default page), when a hard
     automation trace shows it and nothing else points to a name, not even an agent product's indicator, a trace of an
     agent product or extension, or one that can't name its tool (verdict.json tool_traces_without_a_name; weak
     traces change no class); once the tools' own traces disagree, no later tool evidence names one;
-  6 a name-only trace (name_only(): a weak rule that suggests a product, such as the overlay Muse's extension adds),
-    which names an agent the other layers found when no level above finds any name and the name layer points to none
-    (no claim, no names that conflict, no unknown signer); it never counts toward a class, and never replaces,
-    clears or disputes a name another level gives. Its naming reason is in no side's tone: the environment layer
+  6 a name-only trace (name_only(): a weak rule that suggests a product, such as the overlay Muse's extension adds,
+    the element Claude in Chrome adds or Instinct's cloud computer), which names an agent the other layers found when
+    no level above finds any name and the name layer points to none (no claim, no names that conflict, no unknown
+    signer); two that suggest different products name none; it never counts toward a
+    class, and never replaces, clears or disputes a name another level gives. An extension's trace names with the
+    extension-trace method, a product's machine with the product-rule method. Its naming reason is in no side's tone: the environment layer
     finds no agent, and the page still says why the agent has the name. Being an extension's trace, it keeps a
     tool's defaults from naming (level 5); with those present it names nothing either, as both are weak and point
     different ways;
@@ -90,7 +92,9 @@ class Attribution:
     product-rule, declared, extension-trace or automation-trace; category: without a name, see the module docstring;
     reasons: why (outranked or disagreeing names, a name taken from a trace, the category); form: the form the agent
     acted in: for a name a rule gave, the rule's (env_rules.json "form": cloud_browser, extension); with category
-    infrastructure, what else the evidence shows (automated, extension or cloud_browser); else None."""
+    infrastructure, what else the evidence shows (automated, extension or cloud_browser); else None. row: the Agent
+    row the verdict shows, the one the class gave unless a name-only trace (level 6) named the agent: then its
+    product's row, since naming the product says which form it acts in."""
 
     entry: dict = None
     certainty: str = None
@@ -98,6 +102,12 @@ class Attribution:
     category: str = None
     reasons: tuple = ()
     form: str = None
+    row: str = None
+
+
+def _trace_method(hits):
+    """How a trace that suggests a product found it: an extension's own trace, else a rule on the product's machine."""
+    return "extension-trace" if all(hit.kind == EXTENSION for hit in hits) else "product-rule"
 
 
 def name_only(hits):
@@ -161,7 +171,7 @@ def attribute(identity, cls, row, traces, automation, lists_, settings=None, mar
         level, method = ("verified", identity.via) if identity.status == VERIFIED else (DECLARED, DECLARED)
         return Attribution(identity.entry, rule["certainty"][level], method)
     if cls not in (AGENT, MIXED):
-        return Attribution()
+        return Attribution(row=row)
     namers = name_only(traces)  # level 6: only when no level above finds a name
     traces = [hit for hit in traces if hit not in namers]
     levels = (("verified", identity.via, [identity.entry] if identity.status == VERIFIED else []),
@@ -176,10 +186,11 @@ def attribute(identity, cls, row, traces, automation, lists_, settings=None, mar
                if row == AUTOMATED_ROW else []))
     name_only_level = len(levels)  # the level the name-only traces give, when they give one
     if not any(_distinct(entries) for _, _, entries in levels) and not _claims_a_name(identity, rule):
-        levels += (("extension_trace", "extension-trace", _entries(lists_, [hit.suggests for hit in namers])),)
+        levels += (("extension_trace", _trace_method(namers), _entries(lists_, [hit.suggests for hit in namers])),)
     pointed = marked or indicated or _claims_a_name(identity, rule) or any(h.rule in rule["tool_traces_without_a_name"]
-                                                              or h.kind in (PRODUCT, EXTENSION) for h in hits)
-    chosen, reasons, tool_traces, disputed = None, [], False, False
+                                                              or h.kind in (PRODUCT, EXTENSION) or h.suggests
+                                                              for h in hits)  # a product's machine points too
+    chosen, chosen_at, reasons, tool_traces, disputed = None, None, [], False, False
     for at, (level, method, entries) in enumerate(levels):
         # once the tools' own traces disagree, no later tool evidence names one; a tool's defaults (a weak trace) name
         # it only when no other evidence points to any name and a hard trace shows the browser is automated
@@ -194,7 +205,7 @@ def attribute(identity, cls, row, traces, automation, lists_, settings=None, mar
             reasons.append(reason("name.disagree", None, [e["id"] for e in named],
                                   names=", ".join(sorted(e["id"] for e in named))))
         elif named and chosen is None:
-            chosen = _Level(level, method, named[0])
+            chosen, chosen_at = _Level(level, method, named[0]), at
             # a name-only trace backs no class, so its environment layer finds no agent: the reason why the agent has
             # this name is said in no side's tone, which the page shows whatever the layer concluded
             neutral = {"tone": NO_TONE} if at == name_only_level else {}
@@ -208,14 +219,15 @@ def attribute(identity, cls, row, traces, automation, lists_, settings=None, mar
     category_reason = CATEGORY_REASONS.get(AUTOMATED_ROW if row == AUTOMATED_ROW else category)
     if marked and category_reason == CATEGORY_REASONS[LOCAL_AGENT]:
         category_reason = None  # an indicator in the page said an agent worked: behaviour is not alone
-    if chosen and tool_traces:
-        category_reason = None  # a tool's trace was found and a name chosen: no sentence may say that no tool shows
+    if chosen and (tool_traces or chosen_at == name_only_level):
+        category_reason = None  # a tool's or a product's own trace chose the name: no sentence may say no tool shows
     if category_reason:  # an agent range already has its reason from the verification layer
         reasons.append(reason(category_reason))
     if chosen:
+        named_row = chosen.entry.get("row") if chosen_at == name_only_level else None
         return Attribution(chosen.entry, rule["certainty"][chosen.level], chosen.method, None, tuple(reasons),
-                           form=_rule_form(chosen, traces + namers))
-    return Attribution(category=category, reasons=tuple(reasons), form=form)
+                           form=_rule_form(chosen, traces + namers), row=named_row or row)
+    return Attribution(category=category, reasons=tuple(reasons), form=form, row=row)
 
 
 def env_candidates(hits, settings, naming=None):
@@ -233,7 +245,7 @@ def env_candidates(hits, settings, naming=None):
         if hit.names:
             method, kind = ("product-rule", "product_rule") if hit.kind == PRODUCT else ("automation-trace", "hard_env")
         elif hit.suggests:
-            method, kind = "extension-trace", "extension_trace"
+            method, kind = _trace_method([hit]), "extension_trace"
         else:
             continue
         out.append({"name": hit.names or hit.suggests, "layer": "environment", "method": method,

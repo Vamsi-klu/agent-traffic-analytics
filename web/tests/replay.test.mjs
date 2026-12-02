@@ -317,6 +317,196 @@ test("SPA navigations update the address bar on Pages visited jumps, backward se
   } finally { await tab.close() }
 })
 
+/** From now on, notes when the address, the playhead or the play button last changed, and how long the button stayed on
+ *  Pause (an attribute record keeps the old value, so a Pause that came and went within one task is still seen). */
+const watchReplay = (page) => page.evaluate(() => {
+  const seen = (window.__replay = { changed: performance.now(), paused: null, playedMs: null })
+  const observer = new MutationObserver((records) => {
+    const now = performance.now()
+    seen.changed = now
+    for (const r of records) {
+      if (r.oldValue === "Play" && seen.paused === null) seen.paused = now
+      if (r.oldValue === "Pause" && seen.paused !== null && seen.playedMs === null) seen.playedMs = now - seen.paused
+    }
+  })
+  observer.observe(document.querySelector("[data-address]"), { characterData: true, childList: true, subtree: true })
+  observer.observe(document.querySelector("[role=slider]"), { attributes: true, attributeFilter: ["aria-valuenow"] })
+  const button = document.querySelector('button[aria-label="Play"], button[aria-label="Pause"]')
+  observer.observe(button, { attributes: true, attributeFilter: ["aria-label"], attributeOldValue: true })
+})
+/** Once the replay is not playing and the address, the playhead and the play button have stayed as they are for a
+ *  second (a jump or playback has done all it does; a page starved of frames under load can't pass for it), or after
+ *  WAIT_MS, whatever it shows then: what they show, and for how long it played on the way (null: it never played). */
+async function settled(page) {
+  await page.waitForFunction(() => performance.now() - window.__replay.changed > 1000 &&
+    document.querySelector('button[aria-label="Play"]') !== null, null, { timeout: WAIT_MS, polling: 100 }).catch(() => {})
+  const label = await page.locator('button[aria-label="Play"], button[aria-label="Pause"]').getAttribute("aria-label")
+  return { address: await address(page), at: await position(page), label, playedMs: await page.evaluate(() => window.__replay.playedMs) }
+}
+/** A paused jump to `ms` (a click on the timeline), until the page settled. */
+async function seekPaused(tab, d, ms) {
+  await watchReplay(tab.page)
+  await clickTimelineAt(tab.page, ms, d.timeline.duration_ms)
+  await settled(tab.page)
+}
+/** Reads every chunk of the replay before a case runs: a paused jump to `ms` in its last chunk, until each chunk the
+ *  opening did not read (it reads the one it starts in and the next) came whole and the page settled. Later jumps then
+ *  wait for none, so a settled page is the jump's own end. */
+async function preload(tab, d, id, ms) {
+  const chunkOf = (r) => new URL(r.url()).pathname === `/api/session/${id}/replay` ? new URL(r.url()).searchParams.get("chunk") : null
+  const read = range(chunkAt(d.replay.chunks, d.replay.start_ms) + 2, d.replay.chunks.length - 1)
+  const came = read.map((n) => tab.page.waitForResponse((r) => chunkOf(r) === String(n), { timeout: WAIT_MS }).then((r) => r.finished()))
+  await seekPaused(tab, d, ms)
+  await Promise.all(came)
+  await watchReplay(tab.page) // a quiet second from here, so that the jump has read what came
+  await settled(tab.page)
+}
+
+/** The ends of a replay, built from the AGENT sample's own last event (#26's end-to-end test, tests/browser/
+ *  test_spa_replay.py, failed about one run in three: a history.back() just before the visitor left was timed 1 ms
+ *  after the rrweb event that showed it, and the end of the replay went back to the page before it). */
+const END = (() => {
+  const d = sessionSample(AGENT), { origin, host } = new URL(d.replay.start_url)
+  const lastChunk = d.replay.chunks.length - 1
+  const lastEventMs = sample(`replay/${AGENT}/${lastChunk}`).events.at(-1).timestamp - d.replay.epoch_ms
+  return { d, origin, host, lastChunk, lastEventMs, near: lastEventMs - 1500 } // near: a row there plays 1.5 s to the end
+})()
+const endPage = (path, at_ms) => ({ path, at_ms, duration_ms: 1000, actions: 0, who: "agent" })
+/** The AGENT session as a single-page app with these pages, its chunks read before the case runs. */
+async function openEnd(pages, { missing = null, chunk = (n, body) => body, durationMs } = {}) {
+  const { d, origin, near } = END
+  const detail = { ...d, pages, replay: { ...d.replay, start_url: `${origin}/`, missing },
+    timeline: { ...d.timeline, duration_ms: durationMs ?? d.timeline.duration_ms } }
+  const tab = await open(AGENT, { detail, chunk: (n, body) => chunk(n, onlyLandingMeta(n, body, `${origin}/`)) })
+  await preload(tab, detail, AGENT, near)
+  return tab
+}
+/** A click on page row n (and, in the page itself, on row `then` the moment rrweb plays from the first jump, which drops
+ *  its paused class: the second jump then moves rrweb within the 50 ms before the finish that the first one set off):
+ *  what the page settles on, and whether it played. */
+async function jumpTo(tab, n, { then } = {}) {
+  await watchReplay(tab.page)
+  if (then === undefined) await tab.page.locator("[data-pages] [data-page-row]").nth(n).click()
+  else await tab.page.evaluate(([first, second]) => new Promise((done, fail) => {
+    const rows = document.querySelectorAll("[data-pages] [data-page-row]")
+    const html = document.querySelector(".cake-replay iframe").contentDocument.documentElement
+    if (!html.classList.contains("rrweb-paused")) return fail(new Error("rrweb was not paused before the first jump"))
+    const observer = new MutationObserver(() => {
+      if (html.classList.contains("rrweb-paused")) return
+      observer.disconnect()
+      rows[second].click()
+      done()
+    })
+    observer.observe(html, { attributes: true, attributeFilter: ["class"] })
+    rows[first].click()
+    setTimeout(() => { observer.disconnect(); fail(new Error("rrweb did not play from the first jump")) }, 5000)
+  }), [n, then])
+  const { playedMs, ...shown } = await settled(tab.page)
+  return { shown, played: playedMs === null ? "no" : playedMs > 1000 ? "on to the end" : `${Math.round(playedMs)} ms` }
+}
+const endShown = (path, at) => ({ address: `${END.host}${path}`, at, label: "Play" })
+
+test("the replay's end shows the last page when its path record comes 1 ms after the replay's last event", async () => {
+  const { d, lastEventMs, near } = END
+  assert.ok(lastEventMs + 3000 < d.timeline.duration_ms, "the sample's session goes on after its replay's last event")
+  const tab = await openEnd([endPage("/", 134), endPage("/pricing", near), endPage("/checkout", lastEventMs + 1)])
+  try {
+    // a jump to it: nothing is left to play, so the replay ends there, on that page; and again the same way
+    assert.deepEqual(await jumpTo(tab, 2), { shown: endShown("/checkout", lastEventMs + 1), played: "no" })
+    assert.deepEqual(await jumpTo(tab, 2), { shown: endShown("/checkout", lastEventMs + 1), played: "no" })
+    // playback that reaches the end shows the last page too
+    assert.deepEqual(await jumpTo(tab, 1), { shown: endShown("/checkout", lastEventMs + 1), played: "on to the end" })
+  } finally { await tab.close() }
+})
+
+test("a finish rrweb set off at a jump past the replay's end doesn't stop playback started right after it", async () => {
+  const { d, lastEventMs, near } = END
+  const tab = await openEnd([endPage("/", 134), endPage("/pricing", near), endPage("/checkout", lastEventMs + 1)])
+  try {
+    await seekPaused(tab, d, near) // before the last event, so that the jump past it casts that event (and sets off a finish)
+    assert.deepEqual(await jumpTo(tab, 2, { then: 1 }), { shown: endShown("/checkout", lastEventMs + 1), played: "on to the end" })
+  } finally { await tab.close() }
+})
+
+test("a jump past the replay's end to a page that is not the last ends on the page jumped to", async () => {
+  const { lastEventMs, near } = END
+  const tab = await openEnd([endPage("/", 134), endPage("/pricing", near), endPage("/checkout", lastEventMs + 1),
+    endPage("/thanks", lastEventMs + 1001)])
+  try {
+    assert.deepEqual(await jumpTo(tab, 2), { shown: endShown("/checkout", lastEventMs + 1), played: "no" })
+  } finally { await tab.close() }
+})
+
+test("a jump exactly to the replay's last event shows that event, and stays there when a page starts just after it", async () => {
+  const { d, lastChunk, near } = END
+  const markMs = END.lastEventMs + 100 // a last change that marks the page the visitor was on
+  const mark = { type: 3, timestamp: d.replay.epoch_ms + markMs,
+    data: { source: 0, texts: [], attributes: [{ id: 58, attributes: { "data-cake-end": "1" } }], removes: [], adds: [] } }
+  const tab = await openEnd([endPage("/", 134), endPage("/pricing", near), endPage("/done", markMs), endPage("/thanks", markMs + 1)],
+    { chunk: (n, body) => (n === lastChunk ? { ...body, events: [...body.events, mark] } : body) })
+  try {
+    assert.deepEqual(await jumpTo(tab, 2), { shown: endShown("/done", markMs), played: "no" })
+    assert.equal(await tab.page.evaluate(() => Boolean(document.querySelector(".cake-replay iframe")?.contentDocument
+      ?.querySelector("[data-cake-end]"))), true, "the frame shows the last event")
+  } finally { await tab.close() }
+})
+
+test("a replay cut short ends playback at its last event, and a jump past it lands where it was asked", async () => {
+  const { lastEventMs, near } = END
+  const tab = await openEnd([endPage("/", 134), endPage("/pricing", near), endPage("/checkout", lastEventMs + 3000)],
+    { missing: "dropped" }) // events not stored while the disk budget was full
+  try {
+    // playback stops on the page shown at the last event, not on a later page that was not recorded
+    assert.deepEqual(await jumpTo(tab, 1), { shown: endShown("/pricing", lastEventMs), played: "on to the end" })
+    // a jump to that later page lands on it, as every jump does (Follow goes on from there), over the last frame
+    assert.deepEqual(await jumpTo(tab, 2), { shown: endShown("/checkout", lastEventMs + 3000), played: "no" })
+  } finally { await tab.close() }
+})
+
+test("a session of one page plays to its replay's last event", async () => {
+  const { lastEventMs } = END
+  const tab = await openEnd([endPage("/", 134)])
+  try {
+    await watchReplay(tab.page)
+    await tab.page.getByRole("button", { name: "Play" }).click()
+    const { playedMs, ...shown } = await settled(tab.page)
+    assert.deepEqual(shown, endShown("/", lastEventMs))
+    assert.ok(playedMs > 1000, `it played on to the end (${playedMs} ms)`)
+  } finally { await tab.close() }
+})
+
+test("the replay's end shows the last page also when the session's length ends before its last event", async () => {
+  // a session that grew after its page was read: its detail gives a length that the replay's last event then passes
+  // (by 300 ms: the playhead stops at the length while rrweb plays on, for less than the settling second)
+  const { lastEventMs, near } = END
+  const tab = await openEnd([endPage("/", 134), endPage("/pricing", near), endPage("/checkout", lastEventMs)],
+    { durationMs: lastEventMs - 300 })
+  try {
+    const { shown, played } = await jumpTo(tab, 1)
+    assert.deepEqual({ address: shown.address, label: shown.label, played }, { address: `${END.host}/checkout`, label: "Play", played: "on to the end" })
+  } finally { await tab.close() }
+})
+
+test("a replay's end comes each time it is played to it, also when its last moment holds several events", async () => {
+  // 19fc-90's last moment holds five events, and rrweb sets off a finish for the last one only
+  const d = sessionSample(AUTOMATED), lastChunk = d.replay.chunks.length - 1
+  const events = sample(`replay/${AUTOMATED}/${lastChunk}`).events
+  const lastEventMs = events.at(-1).timestamp - d.replay.epoch_ms
+  assert.ok(events.filter((e) => e.timestamp === events.at(-1).timestamp).length > 1, "the sample's last moment has several events")
+  const tab = await open(AUTOMATED)
+  try {
+    await preload(tab, d, AUTOMATED, lastEventMs - 1500)
+    for (const run of [1, 2, 3, 4, 5]) {
+      await seekPaused(tab, d, lastEventMs - 1500)
+      await watchReplay(tab.page)
+      await tab.page.getByRole("button", { name: "Play" }).click()
+      const { playedMs, label } = await settled(tab.page)
+      assert.equal(label, "Play", `run ${run} ended`)
+      assert.ok(playedMs > 1000 && playedMs < 2600, `run ${run} played ${Math.round(playedMs)} ms, where 1.5 s is left`)
+    }
+  } finally { await tab.close() }
+})
+
 test("multi-tab SPA routes stay isolated per tab in the address bar across Follow and the tab picker", async () => {
   const d = sessionSample(TABS), { origin, host } = new URL(d.replay.start_url)
   const pages = [

@@ -19,6 +19,7 @@ from agentcake.responses import Request  # noqa: E402
 
 KEY = "ck_visit_batches"
 T0 = 1794518371300
+UA, CH_UA, FETCH_SITE = "user-agent", "sec-ch-ua", "sec-fetch-site"  # request header names, as a log row keeps them
 
 
 def upload(pv, seq, start, n=2):
@@ -70,28 +71,28 @@ class VisitBatches(unittest.TestCase):
     def test_log_page_requests_reads_stored_logged_and_skips_uploads_and_null_pv(self):
         self.post(upload("pvA", 0, 0))
         self.insert_request(None, T0 + 1, None, {"source": "log", "format": "nginx-agentcake", "headers": []})
-        self.insert_request("pvA", T0 + 2, None, {"source": "other", "headers": [["user-agent", "x"]]})
+        self.insert_request("pvA", T0 + 2, None, {"source": "other", "headers": [[UA, "x"]]})
         self.insert_request("pvA", T0 + 3, None, {"source": "log", "format": "nginx-custom",
-                                                  "headers": [["user-agent", "Mozilla/5.0"]],
-                                                  "logged": ["user-agent", "sec-fetch-site"]})
+                                                  "headers": [[UA, "Mozilla/5.0"]],
+                                                  "logged": [UA, FETCH_SITE]})
         self.insert_request("pvA", T0 + 4, None, {"source": "log", "format": "nginx-custom",
-                                                  "headers": [["user-agent", "Later"]], "logged": ["user-agent"]})
+                                                  "headers": [[UA, "Later"]], "logged": [UA]})
         self.assertEqual(visit_batches.log_page_requests(self.con, "visit1"),
-                         {"pvA": {"headers": [["user-agent", "Mozilla/5.0"]],
-                                  "logged": ["user-agent", "sec-fetch-site"]}})
+                         {"pvA": {"headers": [[UA, "Mozilla/5.0"]],
+                                  "logged": [UA, FETCH_SITE]}})
 
     def test_log_page_requests_legacy_fallback_for_named_and_custom_formats(self):
         self.insert_request("pv1", T0, None, {"source": "log", "format": "nginx-agentcake",
-                                              "headers": [["user-agent", "Mozilla/5.0"]]})
+                                              "headers": [[UA, "Mozilla/5.0"]]})
         self.insert_request("pv2", T0 + 1, None, {"source": "log", "format": "combined",
-                                                  "headers": [["user-agent", "Mozilla/5.0"]]})
+                                                  "headers": [[UA, "Mozilla/5.0"]]})
         self.insert_request("pv3", T0 + 2, None, {"source": "log", "format": "nginx-custom",
-                                                  "headers": [["sec-ch-ua", '"HeadlessChrome";v="149"']]})
+                                                  "headers": [[CH_UA, '"HeadlessChrome";v="149"']]})
         self.assertEqual(visit_batches.log_page_requests(self.con, "visit1"),
-                         {"pv1": {"headers": [["user-agent", "Mozilla/5.0"]],
+                         {"pv1": {"headers": [[UA, "Mozilla/5.0"]],
                                   "logged": log_formats.logged_headers("nginx-agentcake")},
-                          "pv2": {"headers": [["user-agent", "Mozilla/5.0"]], "logged": ["user-agent"]},
-                          "pv3": {"headers": [["sec-ch-ua", '"HeadlessChrome";v="149"']], "logged": []}})
+                          "pv2": {"headers": [[UA, "Mozilla/5.0"]], "logged": [UA]},
+                          "pv3": {"headers": [[CH_UA, '"HeadlessChrome";v="149"']], "logged": []}})
 
 
 if __name__ == "__main__":

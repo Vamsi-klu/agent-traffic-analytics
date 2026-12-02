@@ -22,11 +22,9 @@ LEGACY_SCRIPT_PATH = "/c.js"  # protocol: 0.3.x pages load c.js; routes.py serve
 
 
 def own_domain_roots(c):
-    """In server mode with site_domain set, the site's own full-URL roots on the same-site path (with and without
-    www., as written and lower-case): what the WordPress plugin's "AgentCake address" (site_setup.plugin_address)
-    puts into its script tag."""
-    if not server_mode(c):
-        return []
+    """With site_domain set, the site's own full-URL roots on the same-site path (with and without www., as written
+    and lower-case): what the WordPress plugin's "AgentCake address" (site_setup.plugin_address) puts into its script
+    tag. script_addresses() reads them in server mode only."""
     raw = (c.get("site_domain") or "").strip()
     domain = raw.lower()
     www = site_origin.WWW

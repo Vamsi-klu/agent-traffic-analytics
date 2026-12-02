@@ -45,6 +45,11 @@ class Span(unittest.TestCase):
                  {"type": 3, "timestamp": T0 + 9_000, "data": {"source": 0, "adds": [], "removes": []}}]
         self.assertEqual(activity.span([], rrweb, []), (T0, T0 + 2_000), "a page mutation is not an action")
 
+    def test_a_raw_record_whose_type_is_no_text_is_no_input(self):
+        """The session page reads the stream as it is (api/session_tabs.py): a type of another shape is no input."""
+        raw = [{"t": T0 + 1000, "ty": ["click"]}, {"t": T0 + 2000, "ty": {"a": 1}}, {"t": T0 + 3000, "ty": "click"}]
+        self.assertEqual(activity.times(raw, None, []), [T0 + 3000])
+
     def test_nothing_recorded_is_no_span(self):
         self.assertEqual(activity.span([], None, []), (None, None))
 

@@ -3,6 +3,10 @@
 Name layer (step 1): what the session declares, read from the User-Agent of each half
 (the page's navigator.userAgent, cake.js's requests to the collect endpoint, the site's server half), from
 navigator.platform and from the signer that Signature-Agent names, each looked up in the bundled lists (lists.py).
+A tool anyone runs that only the uploads' User-Agents name is no claim when it is the only tool named, the page
+reported a User-Agent and none of the uploads' is one it reported: they are not the visitor's then (a site's own code
+forwarding them with its own, such as Go-http-client, would make every visitor that tool). With no User-Agent of the
+page to compare with (a page left before its first snapshot), and for anything else, everything counts as before.
 Names count only when they agree (botscent's rule, src/core/verdict.ts, MIT, 7f948003: the idea, not the
 code). A tool anyone can run (a kind marked generic in kinds.json: HeadlessChrome, curl, Cloudflare Browser Run)
 names no product; it only says that the browser is automated. A browser people also use by hand (a kind marked browser,
@@ -30,6 +34,7 @@ from dataclasses import dataclass, field
 
 from agentcake import datafiles
 from agentcake.detect import lists, webbotauth
+from agentcake.detect.shapes import object_of
 from agentcake.detect.verdict_text import reason
 
 SETTINGS_FILE = "data/verdict.json"
@@ -97,17 +102,20 @@ class _Found:
             self.candidates.append(row)
 
 
-def claims_from_signals(signals):
-    """The User-Agents of each half and navigator.platform, from env_signals' dict (from_cake or from_lab)."""
+def claims_from_signals(signals, left_out=frozenset(), no_server=frozenset()):
+    """The User-Agents of each half and navigator.platform, from env_signals' dict (from_cake or from_lab); a value
+    that is not text, which a page's script can make of either, declares nothing (shapes.py). left_out, no_server:
+    the indexes of the pages, and of the pages' server halves, the verdict's rule 0 does not use (verdict.exclusion)."""
     ua_header = datafiles.load(EDGE_FILE)["headers"]["user_agent"]
-    pages = signals.get("pages") or []
+    pages = [page for index, page in enumerate(signals.get("pages") or []) if index not in left_out]
+    envs = [object_of(page.get("env")) for page in pages]
     collector = ((signals.get("collect") or {}).get("headers") or {}).get(ua_header) or {}
-    return {"user_agents": {"page": _distinct((page.get("env") or {}).get("userAgent") for page in pages),
+    served = [page for index, page in enumerate(signals.get("pages") or []) if index not in left_out | no_server]
+    return {"user_agents": {"page": _distinct(env.get("userAgent") for env in envs if _text(env.get("userAgent"))),
                             "collector": _distinct(collector.get("values") or []),
                             "server": _distinct(((page.get("nav") or {}).get("headers") or {}).get(ua_header)
-                                                for page in pages)},
-            "platform": next((page["env"]["platform"] for page in pages if (page.get("env") or {}).get("platform")),
-                             None)}
+                                                for page in served)},
+            "platform": next((env["platform"] for env in envs if _text(env.get("platform"))), None)}
 
 
 def identify(evidence, lists_=None, settings=None):
@@ -116,9 +124,11 @@ def identify(evidence, lists_=None, settings=None):
     settings = settings or datafiles.load(SETTINGS_FILE)
     found = _Found(settings)
     signature, signature_half = _best_signature(evidence.get("signatures") or {})
-    claims = (_ua_claims(evidence.get("user_agents") or {}, lists_, found)
+    user_agents = evidence.get("user_agents") or {}
+    claims = (_ua_claims(user_agents, lists_, found)
               + _platform_claims(evidence.get("platform"), lists_, found)
               + _signer_claims(signature, signature_half, lists_, found))
+    claims = _without_uploads_tools(claims, user_agents, found)
     generic = tuple(_distinct_entries(c.entry for c in claims if _is_generic(c.entry)))
     named = _agreed_name([c for c in claims if not _is_generic(c.entry)], found)
     result = _verify(named, signature, signature_half, evidence, lists_, settings, found)
@@ -135,6 +145,10 @@ def _distinct(values):
     return out
 
 
+def _text(value):
+    return isinstance(value, str) and bool(value)
+
+
 def _distinct_entries(entries):
     seen, out = set(), []
     for entry in entries:
@@ -147,6 +161,21 @@ def _distinct_entries(entries):
 def _is_generic(entry):
     return bool(datafiles.load(KINDS_FILE)["kinds"][entry["kind"]].get("generic"))
 
+
+
+def _without_uploads_tools(claims, user_agents, found):
+    """The claims without the tools only the uploads name, when they are the only tools named, the page reported a
+    User-Agent and none of the uploads' is one it reported (see the module docstring): no automated browser, tool name
+    or reason from them; their candidates stay, keeping a lower level from naming the agent. Another tool named keeps
+    everything as it was, and another name only the uploads give still counts: taking it away could make an Agent."""
+    page, collector = user_agents.get("page") or [], user_agents.get("collector") or []
+    tools = [claim for claim in claims if _is_generic(claim.entry)]
+    alone = [claim for claim in tools if claim.method == "ua" and claim.halves == ("collector",)]
+    if not alone or len(alone) < len(tools) or not page or not collector or set(page) & set(collector):
+        return claims
+    found.reasons = [said for said in found.reasons
+                     if not (said.get("id") == "name.ua-generic" and said.get("halves") == ["collector"])]
+    return [claim for claim in claims if claim not in alone]
 
 
 def _ua_claims(user_agents, lists_, found):

@@ -5,6 +5,8 @@ for the runs too short to count. Split from verdict.py, which decides the class 
     both_sides(runs, says_agent, rule) -> whether behaviour shows both sides of a Human + agent session
     with_agent(runs, handoffs, says_agent, named, rule, reasons) -> the class of a session with agent evidence
     short_reasons(runs, cls, rule) -> one behavior.short-run reason per run of the other side that does not count
+    segments(runs, cls) -> the segments a verdict keeps: the runs with "who" as the class decides it
+    agent_acted(runs), unacted_reasons(runs, rule) -> whether behaviour alone may make an Agent, and why not
 
 runs: timeline.build()'s runs ({"who", "start", "end", "n", "acts", ...}: n steps, acts of them clicks or inputs);
 rule: agentcake/data/verdict.json "mixed". A human's run counts with at least min_actions steps over at least
@@ -20,8 +22,10 @@ needs both sides and a hand-off between them; human-looking actions alone are th
 from agentcake.detect.verdict_text import reason
 from agentcake.units import MS_PER_S
 
-HUMAN, AGENT, MIXED = "human", "agent", "mixed"
+HUMAN, AGENT, MIXED, UNSURE = "human", "agent", "mixed", "unsure"
+NOT_SURE = "not_sure"  # the class of a Human on thin evidence
 PAGE = "page"
+KEY_STEP_MS = 1  # protocol: the segments table keeps a segment's start in whole milliseconds and keys it by its start
 
 
 def long_runs(runs, who, rule):
@@ -47,6 +51,38 @@ def with_agent(runs, handoffs, says_agent, named, rule, reasons):
         return MIXED
     reasons.append(reason("behavior.humanlike-cloud-agent", PAGE, named["id"], name=named["name"]))
     return AGENT
+
+
+def segments(runs, cls):
+    """The runs with "who" as the class decides it: an Agent's or a Human's decided runs are all theirs ("model_who":
+    the run's own); a Human on thin evidence (not_sure: the model's agent inference did not count, being one kind of
+    evidence or an assistive tool's keyboard navigation, or nothing told) has no agent's: its agent runs are nobody's
+    ("unsure"), as the class says. A run whose activity began before the run ahead of it ended (a typing burst, which
+    the timeline orders by its last input, around a scroll) begins where that one ended: the segments never overlap.
+    One that would begin where the segment before it did (a click's point run) begins KEY_STEP_MS later, since the
+    segments table keys a segment by its start."""
+    whole, out, ended = cls if cls in (AGENT, HUMAN) else None, [], None
+    for r in runs:
+        start = r["start"] if ended is None else max(r["start"], ended)
+        if out and start <= out[-1]["start"]:
+            start = out[-1]["start"] + KEY_STEP_MS
+        who = UNSURE if cls == NOT_SURE and r["who"] == AGENT else r["who"]
+        out.append({"who": whole if (whole and who != UNSURE) else who, "model_who": r["who"],
+                    "start": start, "end": max(r["end"], start), "n": r["n"], "p": r["p"]})
+        ended = r["end"] if ended is None else max(ended, r["end"])
+    return out
+
+
+def agent_acted(runs):
+    """Whether behaviour alone may make an Agent: one of the agent's runs made a click or an input, or no timeline
+    says otherwise (owner list O16 (b): scrolls and pointer moves alone make no agent's part, as beside a person's)."""
+    return not runs or any(counted(run) for run in runs if run["who"] == AGENT)
+
+
+def unacted_reasons(runs, rule):
+    """A behavior.short-run reason for each of the agent's runs when none of them made a click or an input: why the
+    model's agent verdict made no Agent (O16 (b))."""
+    return [] if agent_acted(runs) else short_reasons([r for r in runs if r["who"] == AGENT], HUMAN, rule)
 
 
 def counted(run):

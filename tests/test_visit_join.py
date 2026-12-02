@@ -89,6 +89,12 @@ class Named(JoinCase):
         self.send(tab(2), T0 + 2 * MINUTE_MS, seq=1, bs=BS)
         self.assertEqual(self.visits(), {tab(1): {tab(1)}, BS: {tab(2)}})
 
+    def test_the_visit_a_tab_session_was_alone_in_goes_when_it_leaves_for_its_browser_session(self):
+        """visits() checks that every visit kept has a tab session: the one the collector made goes with the tab."""
+        self.send(tab(1), T0)
+        self.send(tab(1), T0 + MINUTE_MS, seq=1, bs=BS)
+        self.assertEqual(self.visits(), {BS: {tab(1)}})
+
 
 class Joined(JoinCase):
     def test_a_gap_of_29_minutes_joins_and_31_minutes_splits(self):

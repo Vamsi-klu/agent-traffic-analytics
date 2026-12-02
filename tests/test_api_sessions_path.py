@@ -5,7 +5,7 @@ from unittest import mock
 import visit_rows
 from api_client import Client
 from web_uploads import KEY, MINUTE_MS, T0, UA_MAC_CHROME, WebCase, page_record, upload
-from agentcake import judging, space
+from agentcake import collect, edge_secret, edge_token, judging, space
 from agentcake.api import answers, periods
 
 CHECKOUT = "/demo/checkout"
@@ -13,6 +13,8 @@ DONE = "/demo/done"
 SHOP = "https://shop.example.com"
 NOW = T0 + 10 * MINUTE_MS
 DAY_MS = 24 * 60 * MINUTE_MS
+CLICK = "click"  # a raw input record's type
+SPA_ROUTES = ("/pricing", "/signup", "/checkout", "/pricing")  # a single-page app's routes after "/"
 
 
 class VisitedPaths(WebCase):
@@ -125,13 +127,8 @@ class VisitedPaths(WebCase):
             {"t": T0 + 3_000, "ty": "path", "p": "/checkout"},
             {"t": T0 + 4_000, "ty": "path", "p": "/pricing"},
         ]
-        body["r"] = [
-            {"t": T0 + 500, "ty": "click", "s": "#hero", "cx": 10, "cy": 10, "tr": 1},
-            {"t": T0 + 1_500, "ty": "click", "s": "#plan", "cx": 10, "cy": 10, "tr": 1},
-            {"t": T0 + 2_500, "ty": "click", "s": "#create", "cx": 10, "cy": 10, "tr": 1},
-            {"t": T0 + 3_500, "ty": "click", "s": "#pay", "cx": 10, "cy": 10, "tr": 1},
-            {"t": T0 + 4_200, "ty": "click", "s": "#compare", "cx": 10, "cy": 10, "tr": 1},
-        ]
+        clicks = ((500, "#hero"), (1_500, "#plan"), (2_500, "#create"), (3_500, "#pay"), (4_200, "#compare"))
+        body["r"] = [{"t": T0 + at, "ty": CLICK, "s": selector, "cx": 10, "cy": 10, "tr": 1} for at, selector in clicks]
         self.post(body)
         self.con.execute(
             "UPDATE sessions SET start_ms=?, verdict_class='human', judged_ms=end_ms + 1, "
@@ -160,3 +157,86 @@ class VisitedPaths(WebCase):
         self.assertEqual([p["path"] for p in detail["pages"]], ["/", "/pricing", "/signup", "/checkout", "/pricing"])
         clicks = [a for a in detail["actions"] if not a["what"].startswith("Open ")]
         self.assertEqual([a["page"] for a in clicks], ["/", "/pricing", "/signup", "/checkout", "/pricing"])
+
+    def test_a_single_page_apps_routes_are_no_unsigned_pages_for_the_server_middleware(self):
+        """One page load the server middleware signed, then four routes of a single-page app: a route makes no page
+        request, so the page the server could sign has its row, and the Server half table says no page lacks one."""
+        tab, pv = f"{98:032x}", f"{198:032x}"
+        body = upload(0, T0 + 4_500, tab=tab, pv=pv, url=SHOP + "/pricing")
+        body["bs"] = tab
+        body["x"] = [{**page_record(T0), "p": "/"}] + [{"t": T0 + 1_000 * n, "ty": "path", "p": path}
+                                                     for n, path in enumerate(SPA_ROUTES, 1)]
+        if not edge_secret.srv_secret():
+            edge_secret.create_secret()
+        body["st"] = edge_token.sign_payload(edge_secret.srv_secret(), {"v": 1, "id": "tok-spa", "t": T0, "p": "/"})
+        with mock.patch.object(collect, "clock_ms", return_value=T0 + 5_000):  # the token is fresh when it arrives
+            self.post(body)
+        detail = self.get(f"/api/session/{tab}")
+        self.assertEqual((detail["session"]["pages"], len(detail["server"]["pages"])), (5, 1))
+        self.assertIsNone(detail["server"]["note"])
+
+    def test_a_signed_page_whose_page_record_was_not_kept_still_counts_as_a_page_load(self):
+        """Two page loads in one tab session: the first unsigned, the second signed by the server middleware, its page
+        record not kept. Its signed server half shows that the second load happened, so one of the two has no row."""
+        tab, unsigned, signed = f"{96:032x}", f"{195:032x}", f"{194:032x}"
+        first = upload(0, T0, tab=tab, pv=unsigned, page={}, url=SHOP + "/")
+        second = upload(0, T0 + 2_000, tab=tab, pv=signed, url=SHOP + "/checkout")  # no page record
+        if not edge_secret.srv_secret():
+            edge_secret.create_secret()
+        second["st"] = edge_token.sign_payload(edge_secret.srv_secret(), {"v": 1, "id": "tok-lost", "t": T0 + 2_000,
+                                                                          "p": "/checkout"})
+        for body in (first, second):
+            body["bs"] = tab
+            with mock.patch.object(collect, "clock_ms", return_value=T0 + 5_000):
+                self.post(body)
+        detail = self.get(f"/api/session/{tab}")
+        self.assertEqual(len(detail["server"]["pages"]), 1)
+        self.assertEqual(detail["server"]["note"], answers.words()["server_half"]["some"].format(missing=1, pages=2))
+
+    def test_page_loads_whose_page_records_were_not_kept_count_from_their_first_batches(self):
+        """Two page loads whose page records the session did not keep (its env stream was full), the second signed:
+        cake.js numbers a page view's batches from its load, so each first batch (seq 0) shows a load, and one of the
+        two has no row."""
+        tab, unsigned, signed = f"{95:032x}", f"{193:032x}", f"{192:032x}"
+        first = upload(0, T0, tab=tab, pv=unsigned, url=SHOP + "/")
+        second = upload(0, T0 + 2_000, tab=tab, pv=signed, url=SHOP + "/checkout")
+        if not edge_secret.srv_secret():
+            edge_secret.create_secret()
+        second["st"] = edge_token.sign_payload(edge_secret.srv_secret(), {"v": 1, "id": "tok-full", "t": T0 + 2_000,
+                                                                          "p": "/checkout"})
+        for body in (first, second):
+            body["bs"] = tab
+            with mock.patch.object(collect, "clock_ms", return_value=T0 + 5_000):
+                self.post(body)
+        detail = self.get(f"/api/session/{tab}")
+        self.assertEqual(len(detail["server"]["pages"]), 1)
+        self.assertEqual(detail["server"]["note"], answers.words()["server_half"]["some"].format(missing=1, pages=2))
+
+    def test_a_session_that_loaded_no_page_has_no_server_note(self):
+        """The tab's session only went on with a page open before it began: no page request to sign, so the answer
+        leaves the note out, and the page says that none of the session's page requests has the middleware's data."""
+        tab, carried = f"{94:032x}", f"{191:032x}"
+        body = upload(3, T0, tab=tab, pv=carried, url=SHOP + "/cart")
+        body["x"], body["bs"] = [{"t": T0, "ty": "session", "why": "idle"}], tab
+        with mock.patch.object(collect, "clock_ms", return_value=T0 + 5_000):
+            self.post(body)
+        detail = self.get(f"/api/session/{tab}")
+        self.assertEqual((detail["server"]["pages"], detail["server"]["note"]), ([], None))
+
+    def test_a_page_still_open_from_the_tabs_last_session_is_no_page_load_of_this_one(self):
+        """The tab's session begins on a page that was open already (its page record went with the session before),
+        then a page load the server middleware signed: this session loaded one page, and it has its row."""
+        tab, carried, loaded = f"{97:032x}", f"{197:032x}", f"{196:032x}"
+        open_already = upload(3, T0, tab=tab, pv=carried, url=SHOP + "/cart")
+        signed = upload(0, T0 + 2_000, tab=tab, pv=loaded, page={}, url=SHOP + "/checkout")
+        if not edge_secret.srv_secret():
+            edge_secret.create_secret()
+        signed["st"] = edge_token.sign_payload(edge_secret.srv_secret(), {"v": 1, "id": "tok-load", "t": T0 + 2_000,
+                                                                          "p": "/checkout"})
+        for body in (open_already, signed):
+            body["bs"] = tab
+            with mock.patch.object(collect, "clock_ms", return_value=T0 + 5_000):
+                self.post(body)
+        detail = self.get(f"/api/session/{tab}")
+        self.assertEqual(len(detail["server"]["pages"]), 1)
+        self.assertIsNone(detail["server"]["note"])

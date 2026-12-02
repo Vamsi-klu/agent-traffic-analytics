@@ -90,6 +90,14 @@ class Judge(unittest.TestCase):
         last = 1000 + (PARAMS["min_fast"] - 1) * 5000
         self.assertEqual(found["span"], [1000, last + STEPS * EVERY_MS + 120 + 91], "first move to the last click")
 
+    def test_a_keyboard_click_after_the_last_fast_press_is_no_part_of_the_stretch(self):
+        """The last fast press makes no click; half a minute later Enter activates a button (a click with detail 0
+        and no press of its own): the stretch ends at the press."""
+        last_press = 1000 + (PARAMS["min_fast"] - 1) * 5000 + STEPS * EVERY_MS + 120
+        events = [e for e in session([even] * PARAMS["min_fast"]) if not (e["ty"] == "click" and e["t"] > last_press)]
+        events.append(ev(last_press + 30_000, "click", cx=TARGET[0], cy=TARGET[1], d=0))
+        self.assertEqual(arrival.judge(events, PARAMS)["span"], [1000, last_press])
+
     def test_fewer_movements_than_min_fast_are_no_evidence(self):
         self.assertIsNone(arrival.judge(session([even] * (PARAMS["min_fast"] - 1)), PARAMS))
 

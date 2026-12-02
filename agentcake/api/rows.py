@@ -38,7 +38,7 @@ def summaries(con, rows, now, zone):
         epoch, length = tabs.clock(listed)
         taken, count = [], 0
         for part in listed:
-            routes, opens = pages.signals(con, part.id)
+            routes, opens, _ = pages.signals(con, part.id)
             views = pages.views(con, part.id, routes)
             part_actions = actions.taken(con, part.id, part.verdict, part.turns, stored.get(part.id, []), views, opens)
             taken.extend(part_actions)

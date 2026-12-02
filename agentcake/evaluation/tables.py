@@ -10,10 +10,9 @@ sites they were not set from, heldout.py), "calibration" (the percents against t
 takeovers.py: splices of the lab's human-like scripts and of its Claude in Chrome with clean recordings, a splice's
 human side always a real person, and of Claude in Chrome with PostHog's probably-human units; PostHog's mixed
 replays; CAKE_HOME sessions with recorded hand-offs; the recorder's hand-offs, scored against the stretches between
-their marks), "recorded_cohorts" (the cohort table of chosen labels, recorded_cohorts.py: it only reports, every
-session stays in every pool), "grok_bot_cohorts" (Grok Bot counts from a CAKE_HOME, recorded_cohorts.py), "baselines"
-(baselines.py), "layers" (layers.py), "humans" (humans.py), "bots" (bots.py) and "store_sessions" (N1's page views and
-tokens).
+their marks), "recorded_cohorts" (the cohort table of chosen labels, the recorder's and a CAKE_HOME's,
+recorded_cohorts.py: it only reports, every session stays in every pool), "baselines" (baselines.py), "layers"
+(layers.py), "humans" (humans.py), "bots" (bots.py) and "store_sessions" (N1's page views and tokens).
 
 PostHog's data is split as the behaviour model's study split it: the validation set is every session that holds a mixed replay or a Claude
 in Chrome unit; its splices pair those Claude in Chrome units with its own probably-human units, and the dev set's
@@ -51,9 +50,9 @@ def build(data, settings, limit_s, with_logistic=True):
     takeover_rows = {**_takeovers(lab, data, posthog, settings, limit_s, store_handoffs),
                      "recorded_handoffs": list(handoffs.values())}
     return {"rows": rows,
-            "recorded_cohorts": recorded_cohorts.build(rows["recordings"] + rows["recorded"], handoffs,
+            "recorded_cohorts": recorded_cohorts.build(rows["recordings"] + rows["recorded"] + rows["store"],
+                                                       {**handoffs, **store_handoffs},
                                                        settings["recorded"]["mode_cohorts"], limit_s),
-            "grok_bot_cohorts": recorded_cohorts.grok_bot(rows["store"], store_handoffs, limit_s),
             "segments": {"single_source": segments.single_source(lab_segments, settings) if lab else [],
                          "lab_splices": segments.splices(lab_segments, settings, with_logistic) if lab else []},
             "takeovers": takeover_rows,

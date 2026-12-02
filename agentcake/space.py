@@ -15,8 +15,9 @@ The budget, one rule: once cake's data reaches auto_free_target_ratio of it (les
 and auto_free is on, free_space() deletes session replays, the oldest first, of every kind of session alike, until the
 data is under auto_free_target_ratio again. A replay still being recorded (its session active in the last
 auto_free_quiet_ms) waits until it is quiet: deleting it would cut the replay being written; this favours no kind of
-session. So does one whose verdict is older than its data (judged_ms < end_ms: judging failed or is behind): a freed
-replay is never judged again (judging.rejudge), so its verdict waits for the replay it is made from. A session's raw
+session. So does one whose verdict is older than its data (judged_ms < end_ms: judging failed or is behind; or its
+last judgement failed, judging.FAILED, as one on imported log lines does, which bring no new end): a freed replay is
+never judged again (judging.rejudge), so its verdict waits for the replay it is made from. A session's raw
 input, environment signals, verdict, shares, timeline and server half always stay. With
 auto_free off, or nothing left to delete, no new replay is stored once the budget is full.
 
@@ -32,6 +33,7 @@ disk_min_free_mb: defaults.json); the replay streams are storage.json's replay_s
 import shutil
 
 from agentcake import paths, recompress, replay_chunks, store, streams
+from agentcake.judging import FAILED
 from agentcake.config import DEFAULTS
 from agentcake.storage_config import SETTINGS, now_ms as clock_ms
 from agentcake.units import BYTES_PER_MB, MS_PER_DAY, PERCENT
@@ -138,8 +140,8 @@ def _freeable(con, c, now, limit):
     names = SETTINGS["replay_streams"]
     return [sid for (sid,) in con.execute(
         f"SELECT id FROM sessions WHERE end_ms < ? AND judged_ms >= end_ms AND {_has_replay(names)} "
-        "ORDER BY end_ms, id LIMIT ?",
-        (now - c["auto_free_quiet_ms"], *names, *names, limit))]
+        "AND (model_version IS NULL OR model_version NOT LIKE ?) ORDER BY end_ms, id LIMIT ?",
+        (now - c["auto_free_quiet_ms"], *names, *names, f"{FAILED}%", limit))]
 
 
 def _has_replay(names):

@@ -64,7 +64,11 @@ def record(con, envelope, now_ms, c, directory=None):
     low_ms, high_ms = min(line.t_ms for line in lines) - skew_ms, max(line.t_ms for line in lines) + window_ms
     views, kept, taken, without_address = _candidates(con, low_ms, high_ms)
     counts["views_without_address"] = without_address
-    duplicates = {line.index for line in lines if line.identity in kept}
+    duplicates, seen = set(), set(kept)  # a line kept before, or a copy of one earlier in this import
+    for line in sorted(lines, key=lambda each: (each.t_ms, each.index)):
+        if line.identity in seen:
+            duplicates.add(line.index)
+        seen.add(line.identity)
     chosen = {}
     for same_path in (True, False):
         for line in sorted(lines, key=lambda each: (each.t_ms, each.index)):
@@ -97,8 +101,9 @@ def _line(index, raw, format_name, logged, salt, verifier):
     facts = netfacts.request_facts(record.headers, None, False, netfacts.look_up(record.ip))
     facts.pop("names", None)
     facts.pop("origin", None)
-    path = (record.path or "")[:sizes()["max_chars"]["token_path"]]
-    facts.update(source=SOURCE, format=format_name, method=record.method, path=path, status=record.status, **hashes)
+    path = record.path or ""  # matched whole: only the fact kept is cut at the cap
+    facts.update(source=SOURCE, format=format_name, method=record.method,
+                 path=path[:sizes()["max_chars"]["token_path"]], status=record.status, **hashes)
     if logged is not None:
         facts["logged"] = logged
     signature = verifier.check(record)

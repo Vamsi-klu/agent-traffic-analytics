@@ -19,7 +19,7 @@ import unittest
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from agentcake import collect, config, evidence, store, visit_batches  # noqa: E402
-from agentcake.detect import env_signals, markers  # noqa: E402
+from agentcake.detect import env_signals, markers, timeline  # noqa: E402
 from agentcake.responses import Request  # noqa: E402
 from tools import build_js  # noqa: E402
 
@@ -196,6 +196,18 @@ class TurnSpans(unittest.TestCase):
         hidden = [(at(3), at(5)), (at(8), None)]
         signals = {"pages": [page([span(WORKING, at(0), at(10))], until=at(20), hidden=hidden)]}
         self.assertEqual([(s["from"], s["to"]) for s in markers.turn_spans(signals)], [(at(0), at(3)), (at(5), at(8))])
+
+    def test_a_run_begun_where_the_page_was_shown_again_names_no_lighting(self):
+        """The indicator lit at 10 s, the page was hidden from 12 s to 20 s with it still on, and the agent clicked at
+        21 s: the run notes no "lit" moment at 20 s, where the indicator only came back in sight (Codex review, round
+        6); a run inside the first piece notes the lighting it saw."""
+        signals = {"pages": [page([span(WORKING, at(10), None)], until=at(30), hidden=[(at(12), at(20))])]}
+        pieces = markers.turn_spans(signals)
+        click = {"kind": "click", "t": at(21), "first": at(21), "start": at(21), "who": "agent", "p": 1.0,
+                 "marker": WORKING}
+        self.assertNotIn("lit", timeline.runs([click], pieces)[0])
+        early = dict(click, t=at(11), first=at(11), start=at(11))
+        self.assertEqual(timeline.runs([early], pieces)[0]["lit"], {"id": WORKING, "t": at(10)})
 
     def test_pages_not_watched_give_none(self):
         self.assertEqual(markers.turn_spans({"pages": [{"path": "/"}, page([])]}), [])

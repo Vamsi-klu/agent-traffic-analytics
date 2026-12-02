@@ -52,7 +52,6 @@ C.push = function (stream, record) {
   if (C.off) return
   if (C.navigation) C.navigation.check(stream === 'r' && record ? record.t : undefined)
   if (!C.session.admit(stream, record)) return
-  batchUrl = currentUrl()
   if (accepted[stream] >= CFG.limits.records_per_page[stream]) {
     dropped[stream]++
     return
@@ -70,6 +69,7 @@ C.push = function (stream, record) {
   }
   accepted[stream]++
   buffer[stream].push(text)
+  batchUrl = currentUrl() // the address when the last record was kept (a session batch's u)
   bufferChars += text.length + 1
   if (header && bufferChars >= CFG.batch.max_bytes && !sizeFlushQueued) {
     sizeFlushQueued = true
@@ -176,7 +176,7 @@ function makeBatch(records, why) {
     head[key] = header[key]
   })
   head.seq = seq++
-  head.t = C.now()
+  head.t = C.navigation ? Math.max(C.now(), C.navigation.last()) : C.now()
   head.u = why === CFG.session.flush_why && batchUrl ? batchUrl : currentUrl()
   head.why = why
   var token = C.token.pending()

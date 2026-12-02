@@ -13,8 +13,9 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from api_client import Client, contract_problems  # noqa: E402
-from agentcake import config  # noqa: E402
+from api_client import Client, contract_problems, strict_json  # noqa: E402
+from agentcake import config, streams, store  # noqa: E402
+from agentcake.api import answers  # noqa: E402
 
 
 class Asking(unittest.TestCase):
@@ -64,6 +65,53 @@ class Asking(unittest.TestCase):
         for path in ("/api/overview", "/api/web", "/api/sessions"):
             said = self.error(Client().get(path, range="today"), 400)
             self.assertEqual(said, "range must be one of the following values: 24h, 7d, 30d, all.", path)
+
+    def test_a_number_json_cannot_hold_goes_out_as_null(self):
+        """As JSON.stringify writes it: Python's json reads 1e400 as infinity, and a browser's JSON.parse refuses the
+        Infinity that Python would write back."""
+        value = {"events": [{"data": {"x": float("inf"), "y": [float("-inf"), float("nan"), 1.5], "n": 2}}]}
+        self.assertEqual(strict_json(answers.ok(value).body),
+                         {"events": [{"data": {"x": None, "y": [None, None, 1.5], "n": 2}}]})
+
+    def test_a_number_json_cannot_hold_deep_in_a_value_goes_out_as_null_too(self):
+        """The walk has no recursion limit of its own (Python's json reads a record deeper than Python's recursion
+        limit on 3.12 and later); an answer that deep still goes out, as deep as the encoder writes."""
+        def nested(depth):
+            value = [float("inf")]
+            for _ in range(depth):
+                value = [value]
+            return value
+
+        walked = answers._finite(nested(1_500))
+        for _ in range(1_500):
+            walked = walked[0]
+        self.assertEqual(walked, [None])
+        written = strict_json(answers.ok({"deep": nested(200)}).body)["deep"]
+        for _ in range(200):
+            written = written[0]
+        self.assertEqual(written, [None])
+
+    def test_a_value_that_holds_itself_is_refused_not_walked_for_ever(self):
+        looped = [float("inf")]
+        looped.append(looped)
+        with self.assertRaises(ValueError):
+            answers.ok(looped)
+
+    def test_a_replay_event_holding_1e400_still_reads_as_json(self):
+        """A replay event that a client other than cake.js sent with 1e400 in it (JSON.stringify writes null)."""
+        con = store.db()
+        self.addCleanup(con.close)
+        t0 = 1_794_600_000_000
+        con.execute("INSERT INTO sessions(id, start_ms, end_ms, url, origin, is_test, first_action_ms, last_action_ms) "
+                    "VALUES('big', ?, ?, 'https://shop.example/', 'site', 0, ?, ?)", (t0, t0 + 1_000, t0, t0 + 1_000))
+        events = [{"type": 4, "timestamp": t0, "data": {"href": "https://shop.example/", "width": 1280, "height": 720}},
+                  {"type": 3, "timestamp": t0 + 500, "data": {"source": 1, "positions": [{"x": float("inf"), "y": 1,
+                                                                                         "id": 1, "timeOffset": 0}]}}]
+        streams.append(con, "big", "rrweb", [(event["timestamp"], event) for event in events], t0 + 1_000)
+        con.commit()
+        answer = Client().get("/api/session/big/replay", chunk="0")
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assertIsNone(answer.body["events"][1]["data"]["positions"][0]["x"])
 
     def test_an_address_no_view_answers_is_a_json_404(self):
         self.assertIn("/api/nothing", self.error(Client().get("/api/nothing"), 404))

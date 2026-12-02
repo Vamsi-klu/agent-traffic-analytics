@@ -22,6 +22,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from api_client import Client, contract_problems  # noqa: E402
 from agentcake import config, judging, store, streams  # noqa: E402
+from agentcake.datafiles import sizes  # noqa: E402
 from agentcake.api import actions, answers  # noqa: E402
 
 T0 = 1_794_600_000_000
@@ -267,6 +268,50 @@ class SinglePageApp(Recorded):
         body = self.detail("bad-url")
         self.assertEqual(body["pages"][0]["path"], "/")
         self.assertEqual(body["actions"][0]["what"], OPEN + "/")
+
+    def test_an_empty_batch_address_is_the_root_as_a_sessions_own_address_is(self):
+        self.record("empty-url", "human", views=[("pv1", T0, [])], inputs=[(T0 + 200, "click", "pv1")],
+                    last_ms=T0 + 1_000)
+        self.con.execute("INSERT INTO batches(session_id, pv, seq, recv_ms, t, url, why, n_rrweb, n_raw, n_env) "
+                         "VALUES('empty-url', 'pv1', 0, ?, ?, '', 'timer', 0, 0, 0)", (T0 + 100, T0 + 100))
+        self.con.commit()
+        body = self.detail("empty-url")
+        self.assertEqual(body["pages"], [page("/", 0, 1_000, 1, "human")])
+        self.assertEqual(body["actions"][0]["what"], OPEN + "/")
+
+    def test_a_pathname_longer_than_a_batch_address_holds_stays_one_page(self):
+        long_path = "/p/" + "a" * 600  # the page record keeps it whole; the collector cuts a batch's u to its cap
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": long_path}, "pv1")]
+        self.record("long-path", "human", inputs=[(T0 + 200, "click", "pv1"), (T0 + 900, "click", "pv1")],
+                    signals=signals, last_ms=T0 + 1_000)
+        cut = (SITE + long_path)[:sizes()["max_chars"]["url"]]
+        self.con.executemany("INSERT INTO batches(session_id, pv, seq, recv_ms, t, url, why, n_rrweb, n_raw, n_env) "
+                             "VALUES('long-path', 'pv1', ?, ?, ?, ?, 'timer', 0, 0, 0)",
+                             [(0, T0 + 500, T0 + 500, cut), (1, T0 + 950, T0 + 950, cut)])
+        self.con.commit()
+        body = self.detail("long-path")
+        self.assertEqual(body["pages"], [page(long_path, 0, 1_000, 2, "human")])
+        self.assertEqual({action["page"] for action in body["actions"]}, {long_path})
+
+    def test_a_batch_address_cut_in_its_query_is_its_own_page(self):
+        """A "?" in a cut address shows its pathname is whole: a new pathname, not the open page's cut short."""
+        cut = (SITE + "/products?q=" + "a" * 600)[:sizes()["max_chars"]["url"]]
+        self.record("cut-query", "human", views=[("pv1", None, [(T0, "/products/42")])],
+                    inputs=[(T0 + 200, "click", "pv1"), (T0 + 1_200, "click", "pv1")], last_ms=T0 + 2_000)
+        self.con.execute("INSERT INTO batches(session_id, pv, seq, recv_ms, t, url, why, n_rrweb, n_raw, n_env) "
+                         "VALUES('cut-query', 'pv1', 1, ?, ?, ?, 'timer', 0, 0, 0)", (T0 + 1_000, T0 + 1_000, cut))
+        self.con.commit()
+        self.assertEqual([(p["path"], p["actions"]) for p in self.pages("cut-query")],
+                         [("/products/42", 1), (cut[len(SITE):], 1)])
+
+    def test_a_route_one_clock_step_after_the_click_that_opened_it_keeps_the_click_on_its_page(self):
+        """As cake.js records a click whose handler changes the path in the same tick of a coarse clock: the path
+        record and the batch that carries the new address one step (0.1 ms) after the click."""
+        step = T0 + 1_000.1
+        signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, "pv1"), (step, {"t": step, "ty": "path", "p": "/app"}, "pv1")]
+        self.record("tick", "human", views=[("pv1", None, [(step, "/app")])], inputs=[(T0 + 1_000, "click", "pv1")],
+                    signals=signals, last_ms=T0 + 2_000)
+        self.assertEqual([(p["path"], p["actions"]) for p in self.pages("tick")], [("/", 1), ("/app", 0)])
 
     def test_encoded_paths_query_changes_bool_time_and_untimed_first_batch_ordering(self):
         self.record("enc", "human", views=[("pv1", None, [(T0 + 500, "/demo/order%2Fdetails?from=cart")])],

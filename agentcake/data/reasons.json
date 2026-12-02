@@ -19,7 +19,8 @@
     "active_move_rate": "less pointer movement than a human usually makes",
     "teleport_clicks": "clicks that come immediately after the pointer jumps",
     "typing_cadence": "typing with a steadier rhythm than human typing",
-    "fast_arrivals": "pointer movement that doesn't slow down near click targets"
+    "fast_arrivals": "pointer movement that doesn't slow down near click targets",
+    "quick_approaches": "pointer movement that reaches distant click targets faster than a human usually does"
   },
   "behavior_kinds": {
     "approach": "pointer movement toward clicks",

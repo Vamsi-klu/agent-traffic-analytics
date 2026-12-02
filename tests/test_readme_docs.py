@@ -127,7 +127,7 @@ class ReadmeDocuments(unittest.TestCase):
         style folded, Minimal style open (readme-preview.mjs --style minimal), the same pictures in the same order and
         the same line of no-break spaces under each. A README runs no script, so folding is the closest it comes to
         the pages' Style menu. A blank line after each title lets GitHub render the table; the animation above stays
-        unfolded. Only the part above Install is read: each question of the FAQ is folded too."""
+        unfolded. Only the part above Install is read."""
         titles = {False: ("Cake style", "Minimal style"), True: ("Cake 样式", "Minimal 样式")}
         for path, install_heading, chinese in READMES:
             with self.subTest(path=os.path.relpath(path, ROOT)):

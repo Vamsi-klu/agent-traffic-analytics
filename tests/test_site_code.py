@@ -162,6 +162,27 @@ class ScriptTargets(Folder):
                 self.assertFalse(site_code.loads_from(page.format(elsewhere), "/cake/cake.js"))
 
 
+    def test_an_address_inside_another_addresss_query_or_fragment_is_no_load(self):
+        """The browser loads loader.js there, whatever its query names; an unquoted attribute's value still loads, and
+        a scheme and host count in any case, as browsers read them."""
+        page = '<script src="{}" data-site="ck_sitecodetest" defer></script>'
+        mine = "https://shop.example/cake/cake.js"
+        for address, src in ((mine, "https://assets.example/loader.js?next=" + mine),
+                             (mine, "https://assets.example/loader.js#" + mine),
+                             (mine, "/loader.js?a=1&next=" + mine),
+                             ("/cake/cake.js", "/loader.js?next=/cake/cake.js"),
+                             ("/cake/cake.js", "/loader.js?a=1&amp;next=/cake/cake.js"),
+                             ("/cake/cake.js", "/loader.js?assets[0]=/cake/cake.js"),
+                             ("/cake/cake.js", "/loader.js?next=(/cake/cake.js)"),
+                             ("https://site.example/cake/cake.js",
+                              "https://s\u0131te.example/cake/cake.js")):  # a dotless i: another host for browsers
+            with self.subTest(src=src):
+                self.assertFalse(site_code.loads_from(page.format(src), address))
+        self.assertTrue(site_code.loads_from(f"<script src={mine} data-site=ck_sitecodetest defer></script>", mine))
+        self.assertTrue(site_code.loads_from(page.format("HTTPS://SHOP.example/cake/cake.js?ver=2"), mine))
+        self.assertFalse(site_code.loads_from(page.format("https://shop.example/CAKE/cake.js"), mine))
+
+
 class AppFile(Folder):
     def test_the_file_that_makes_the_app(self):
         expected = {"express": "server.js", "flask": "app.py", "fastapi": "main.py", "hono": os.path.join("src", "index.ts"),

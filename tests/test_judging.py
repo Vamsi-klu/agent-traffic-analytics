@@ -318,6 +318,7 @@ JUDGE_SUPPORT = {
     "config": "the owner's settings: changing one makes no new judge",
     "datafiles": "the loader of the data files, which the fingerprint holds themselves (data/)",
     "downloads": "the lists' downloads for `agentcake lists update` (detect/lists_build.py); judging downloads nothing",
+    "edge_token": "a log line's request path, read as the middleware reads it, for log import; judging reads none",
     "geoip": "address_check.current() only, the dashboard's and doctor's warning; judging calls check()",
     "paths": "where the package and its data folder are",
     "session_replay": "the session's stored rrweb events, read",
@@ -325,7 +326,7 @@ JUDGE_SUPPORT = {
     "storage_config": "the clock",
     "streams": "the session's stored raw events, read",
     "units": "units of time and of percent",
-    "visit_batches": "the session's stored uploads and collect requests, read",
+    "upload": "the upload format's version and the stream each record list is stored in, read back as stored",
     "visit_verdict": "the verdict of the visit the session is a tab of, merged after the session's own is written",
     "wording": "the product's name in the reasons' words",
 }

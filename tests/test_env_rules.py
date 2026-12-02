@@ -159,7 +159,8 @@ class EvaluateTest(unittest.TestCase):
         self.page = load_cases()["page"]
 
     def test_default_off_rules_are_skipped_unless_the_config_turns_them_on(self):
-        page = merge(self.page, {"auto": {"hookHits": [{"fn": "querySelector", "utilityScript": True}]}})
+        page = merge(self.page, {"auto": {"hookHits": [{"fn": "querySelector", "utilityScript": True,
+                                                         "utilityScriptFrame": True}]}})
         off = evaluate({"pages": [page]}, self.table)
         self.assertNotIn("env.auto.main-world-eval-stack", [hit.rule for hit in off.hits])
         self.assertEqual(set(off.off), DEFAULT_OFF)
@@ -171,8 +172,8 @@ class EvaluateTest(unittest.TestCase):
         self.assertIn("env.auto.webdriver", silenced.off)
 
     def test_a_tool_s_own_frame_names_it_beside_the_watch_s_rule(self):
-        # the watch's rule (any automation frame, unnamed) decides the class as before; a frame that is Puppeteer's or
-        # Playwright's own adds the name
+        # the watch's rule (an automation frame, unnamed) holds beside a frame that is Puppeteer's or Playwright's own
+        # (the owner's O4 (b)), which adds the name
         frames = {"env.auto.puppeteer-eval-stack": {"pptr": True, "pptrFrame": True, "utilityScriptFrame": False},
                   "env.auto.playwright-eval-stack": {"utilityScript": True, "pptrFrame": False,
                                                      "utilityScriptFrame": True}}
@@ -189,7 +190,7 @@ class EvaluateTest(unittest.TestCase):
     def test_the_dom_watch_rule_runs_on_visits_recorded_with_hook_dom_on(self):
         rule = "env.auto.main-world-eval-stack"
         self.assertEqual(self.table.rule(rule).setting, "hook_dom")
-        page = merge(self.page, {"auto": {"hookHits": [{"fn": "querySelector", "pptr": True}]}})
+        page = merge(self.page, {"auto": {"hookHits": [{"fn": "querySelector", "pptr": True, "pptrFrame": True}]}})
         recorded_on = {"pages": [page], "script_settings": {"hook_dom": True}}
         result = evaluate(recorded_on, self.table)
         self.assertIn(rule, [hit.rule for hit in result.hits])
@@ -220,6 +221,15 @@ class EvaluateTest(unittest.TestCase):
             result = evaluate({"pages": [page]}, self.table)
             self.assertEqual((rule in [h.rule for h in result.hits], rule in result.unknown), (hit, unknown), value)
 
+    def test_referrer_on_direct_open_is_unknown_when_sec_purpose_was_not_logged(self):
+        rule = "env.auto.referrer-on-direct-open"
+        opened = {"env": {"referringDomain": "search.example", "maxTouchPoints": 0},
+                  "auto": {"docInterception": {"deliveryType": ""}}}
+        for value, hit, unknown in ((DELETE, False, True), (None, True, False), ("prefetch", False, False)):
+            page = merge(self.page, {**opened, "nav": {"headers": {"sec-purpose": value}}})
+            result = evaluate({"pages": [page]}, self.table)
+            self.assertEqual((rule in [h.rule for h in result.hits], rule in result.unknown), (hit, unknown), value)
+
     def test_a_rule_is_unknown_only_when_no_page_recorded_its_inputs(self):
         bare = {"path": "/"}
         self.assertIn("env.ext.closed-shadow-host", evaluate({"pages": [bare, bare]}, self.table).unknown)
@@ -227,9 +237,10 @@ class EvaluateTest(unittest.TestCase):
         self.assertIn("env.auto.collect-no-accept-language", evaluate({"pages": [self.page]}, self.table).unknown)
 
     def test_no_accept_language_is_a_hard_trace_only_on_requests_that_arrived_as_the_browser_sent_them(self):
-        """chrome-headless-shell sends no Accept-Language, keeps its User-Agent and sends Sec-Fetch-Mode: the hard
-        rule. A front door that drops the header for every visitor (CloudFront's defaults replace the User-Agent; its
-        UserAgentRefererHeaders policy keeps it but drops the Sec-Fetch headers) only adds a reason."""
+        """chrome-headless-shell sends no Accept-Language, keeps its User-Agent and sends Sec-Fetch-Mode: the first
+        rule (weak since the owner's O5 (b), like its sibling). A front door that drops the header for every visitor
+        (CloudFront's defaults replace the User-Agent; its UserAgentRefererHeaders policy keeps it but drops the
+        Sec-Fetch headers) only adds a reason."""
         hard, weak = "env.auto.collect-no-accept-language", "env.auto.collect-no-accept-language-proxy"
         session = load_cases()["session"]
         no_language = {"collect": {"headers": {"accept-language": {"present": 0, "values": []}}}}

@@ -197,13 +197,16 @@ class ScrollAndKeyFeaturesTest(unittest.TestCase):
             session = [ev(0, "pointerdown", cx=1, cy=1, pt=pointer), ev(500, "input", it="insertText")]
             self.assertIsNone(feats(session[1:], session)["input_no_keydown"], pointer)
 
+    # A typed input 1 ms after a key: the clock measures key rhythm (cadence.fine_clock; without it none is measured,
+    # tests/test_model_inputs.py ThirdRound).
     def test_steady_typing_has_no_spread_and_no_burst(self):
-        f = feats([ev(t, "keydown") for t in (0, 100, 200, 300)])
+        f = feats([ev(t, "keydown") for t in (0, 100, 200, 300)] + [ev(301, "input")])
         self.assertEqual((f["key_iv_cv"], f["key_burst"]), (0.0, 0.0))
 
     def test_keys_under_8_ms_apart_are_a_burst_and_spread_needs_3_keys(self):
-        self.assertAlmostEqual(feats([ev(t, "keydown") for t in (0, 5, 10, 200)])["key_burst"], 2 / 3)
-        f = feats([ev(0, "keydown"), ev(5, "keydown")])
+        self.assertAlmostEqual(feats([ev(t, "keydown") for t in (0, 5, 10, 200)] + [ev(201, "input")])["key_burst"],
+                               2 / 3)
+        f = feats([ev(0, "keydown"), ev(5, "keydown"), ev(6, "input")])
         self.assertEqual((f["key_iv_cv"], f["key_burst"]), (None, 1.0))
 
 

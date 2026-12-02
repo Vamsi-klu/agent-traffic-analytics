@@ -31,6 +31,7 @@ the uploads reached this computer's own listener straight from the browser (evid
 """
 from agentcake import datafiles
 from agentcake.detect import segment
+from agentcake.detect.shapes import is_measure, list_of, object_of
 from agentcake.detect.verdict_text import reason
 from agentcake.units import MS_PER_S, PERCENT, S_PER_HOUR
 
@@ -46,16 +47,17 @@ GEO_SIZE, GEO_POSITION = slice(2, 4), slice(4, 6)  # protocol: cake.js geo recor
 def facts(signals, requests, raw, settings=None, local=True):
     """What the weak signals read, from one session's signals, request facts and raw records (see the docstring)."""
     rule = (settings or datafiles.load(SETTINGS_FILE))["weak"]
-    envs = [page.get("env") or {} for page in signals.get("pages") or []]
+    envs = [object_of(page.get("env")) for page in signals.get("pages") or []]
     headers = [dict((name.lower(), value) for name, value in fact.get("headers") or []) for fact in requests]
     return {"country": next((f["country"] for f in reversed(requests) if f.get("country")), None),
-            "timezones": _distinct(env.get("tz") for env in envs),
-            "languages": _distinct([tag for env in envs for tag in env.get("languages") or []]
+            "timezones": _distinct(env.get("tz") for env in envs if isinstance(env.get("tz"), str)),
+            "languages": _distinct([tag for env in envs for tag in list_of(env.get("languages")) if isinstance(tag, str)]
                                    + [tag for h in headers for tag in _accepted(h.get("accept-language"))]),
             "user_agents": _distinct(h.get("user-agent") for h in headers),
             # a request whose order is not known (a web server log's page request) has no "names"
             "header_orders": [fact["names"] for fact in requests if fact.get("names")] if local else [],
-            "color_depths": _distinct((env.get("screen") or {}).get("cd") for env in envs),
+            "color_depths": _distinct(depth for depth in (object_of(env.get("screen")).get("cd") for env in envs)
+                                      if is_measure(depth)),
             "screens": _distinct(_size(env.get("screen")) for env in envs),
             "window_jump": _window_jump(raw),
             "steps": _steps(raw, rule["rhythm"]),
@@ -114,17 +116,19 @@ def _region(tag):
 
 
 def _size(screen):
-    return f"{screen['w']}x{screen['h']}" if isinstance(screen, dict) and screen.get("w") else None
+    screen = object_of(screen)  # a size of two numbers, else none
+    return f"{screen['w']}x{screen['h']}" if is_measure(screen.get("w")) and is_measure(screen.get("h")) else None
 
 
 def window_geometry(record):
     """(size, place) of one of cake.js's geometry records, each a tuple of numbers; None for any other record, or one
-    whose size or place is not numbers (the server keeps what a browser uploaded)."""
+    whose size or place is not numbers a JavaScript number holds as whole pixels (shapes.is_measure: the server keeps
+    what a browser uploaded, and a jump between two places must be a number too)."""
     g = record.get("g") if record.get("ty") == GEO else None
     if not isinstance(g, list) or len(g) < GEO_POSITION.stop:
         return None
     size, place = tuple(g[GEO_SIZE]), tuple(g[GEO_POSITION])
-    numbers = all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in size + place)
+    numbers = all(map(is_measure, size + place))
     return (size, place) if numbers else None
 
 
@@ -145,7 +149,7 @@ def _window_jump(raw):
 def _steps(raw, rule):
     """{"n", "still"}: steps (actions that are not pointer moves) and the share that came after a still pause (no
     input at all for still_ms)."""
-    segments = segment.actions(sorted(raw or [], key=lambda record: record["t"]))
+    segments = segment.actions(segment.visitor_events(sorted(raw or [], key=lambda record: record["t"])))
     pairs = [(prev, seg) for prev, seg in zip(segments, segments[1:]) if seg["kind"] != MOVE]
     if not pairs:
         return {"n": 0, "still": None}

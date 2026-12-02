@@ -327,13 +327,14 @@ Also, every time: look at 1280 and 485 wide in both styles (`npm run shots`); co
 | playwright-core (dev) | 1.64.1 | Apache-2.0 | screenshots, diffs |
 | pixelmatch (dev) | 8.0.0 | ISC | pixel-by-pixel diff |
 | pngjs (dev) | 7.0.0 | MIT | |
+| cross-spawn (dev, through `overrides`) | 7.1.2 | MIT | starts programs for the shadcn CLI (through execa); an exception to the two-week rule for security fix GHSA-ghv9-86vm-4v8m, made on 2026-12-01 |
 | Fredoka, Nunito fonts | Google Fonts repository | SIL OFL 1.1 | headings, body text |
 
 rrweb-player 2.0.0-alpha.18 (MIT) is not an npm dependency: cake ships it in `agentcake/static/` (THIRD_PARTY.md) and the replay page loads it from there at run time (§6.4).
 
 Indirect dependencies (379 packages in node_modules in all) all have permissive licenses: MIT 320, ISC 27, Apache-2.0 9, BSD 11 and others; of these, lightningcss (MPL-2.0, used by Tailwind's compiler), caniuse-lite (CC-BY-4.0, browser data) and graceful-fs / isexe / minimatch / @isaacs/nonrecursive-glob-match (BlueOak-1.0.0) are used only at build time and never reach `dist/`.
 
-`web/package.json` sets one indirect version in `overrides`: minimatch 11.0.4 for `@ts-morph/common`, which the shadcn CLI uses through ts-morph. `@ts-morph/common` 0.27 asks for minimatch ^10, and minimatch before 11.0.1 has a denial of service (GHSA-g3hv-75wg-m249); the only minimatch call it makes, `minimatch(path, pattern)`, works the same in 11. Remove the override once shadcn depends on a ts-morph whose `@ts-morph/common` asks for minimatch 11.0.1 or newer.
+`web/package.json` sets two indirect versions in `overrides`. The first is minimatch 11.0.9 for `@ts-morph/common`, which the shadcn CLI uses through ts-morph. `@ts-morph/common` 0.27 asks for minimatch ^10. minimatch before 11.0.1 has a denial of service (GHSA-g3hv-75wg-m249); 11.0.0 to 11.0.6 compile long wildcard patterns in quadratic time (GHSA-cf2h-pxjq-68xw); and up to 11.0.7, its pattern cache can exhaust memory (GHSA-hqmv-qgp3-jx75) and `escape()` can match more or less than its input (GHSA-c859-jr93-m5j4). The only minimatch call `@ts-morph/common` makes, `minimatch(path, pattern)`, works the same in 11. Remove the override once shadcn depends on a ts-morph whose `@ts-morph/common` brings minimatch 11.0.8 or newer. The second is cross-spawn 7.1.2 for every package: the shadcn CLI's execa 9.6.1 and `@dotenvx/dotenvx`'s execa 5.1.1 ask for ^7.0.6 and ^7.0.3. Before 7.1.0, the arguments of a batch file run through cmd.exe on Windows could run other commands (GHSA-ghv9-86vm-4v8m); 7.1.1 closes a gap in that fix, and 7.1.2 runs a batch file found in `PATH` by its own path again. 7.1.2 was out for less than two weeks when it was chosen (the table's exception). Remove the override once shadcn's execa brings cross-spawn 7.1.2 or newer.
 
 `npm run build` writes the notices of everything that reaches `dist/` (code, styles, fonts) into `dist/THIRD_PARTY_NOTICES.txt` (`scripts/notices.mjs`, settings in `notices.json`), which every release carries. The build stops when a bundled package ships no licence file: copy its licence from its repository into `notices.json` "texts".
 

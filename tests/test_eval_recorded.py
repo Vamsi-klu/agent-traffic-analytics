@@ -50,7 +50,7 @@ class GateData(unittest.TestCase):
         for label in self.A2_LABELS:
             self.assertNotIn(f"recorded/{label}", data["reference"] + data["gated"], label)
 
-    def test_a2_reports_grok_bot_sources_as_references(self):
+    def test_a2_counts_stored_grok_bot_visits_in_store_and_its_recordings_as_a_reference(self):
         store = [dict(row(label, judged), truth={"class": "agent", "case": "T3"})
                  for label, judged in (("grok-bot", "agent"), ("grok-bot", "too_little_data"),
                                        ("claude-chrome", "human"))]
@@ -60,12 +60,12 @@ class GateData(unittest.TestCase):
         a2 = next(v for v in judged if v["id"] == "A2")
         references = {m["source"]: m for m in a2["reference"]}
         gated = {m["source"]: m for m in a2["gated"]}
-        self.assertTrue({"store/grok-bot", "recorded/grok-bot"}.isdisjoint(gated))
-        server = references["store/grok-bot"]
+        self.assertNotIn("store/grok-bot", {**references, **gated})
+        self.assertNotIn("recorded/grok-bot", gated)
         recorder = references["recorded/grok-bot"]
-        self.assertEqual((server["count"], server["n"], server["details"]["not_judged"]), (1, 1, 1))
         self.assertEqual((recorder["count"], recorder["n"]), (1, 1))
-        self.assertEqual((gated["store"]["count"], gated["store"]["n"]), (1, 2))
+        self.assertEqual((gated["store"]["count"], gated["store"]["n"], gated["store"]["details"]["not_judged"]),
+                         (1, 2, 1))
 
     def test_a3_to_a5_judge_the_real_hand_offs_beside_the_splices(self):
         for threshold in ("A3", "A4", "A5"):
@@ -225,8 +225,8 @@ class RecordingCohorts(unittest.TestCase):
         exported = cake_eval.as_json(results, verdicts, notes, limit_s)
         self.assertEqual(len(results["takeovers"]["recorded_handoffs"]), 2)
         self.assertEqual([(c["label"], c["mode"], c["handoffs"]) for c in exported["recorded_cohorts"]],
-                         [("agy", "act", {"true": 1, "found": 0, "within_limit": 0})])
-        self.assertIn("| agy | act | mixed | 1 | 0 | 0 | 1 | — | 0/1 (0) |",
+                         [("agy", "act", {"true": 1, "within_limit": 0, "a5_samples": 0, "a5_median_s": None})])
+        self.assertIn("| agy | act | mixed | 1 | 0 | 0 | 1 | — | 0/1 | — |",
                       report.markdown(results, verdicts, where, notes, limit_s))
 
     def test_a1_lines_say_how_many_humans_were_judged_mixed(self):

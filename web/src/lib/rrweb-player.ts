@@ -15,6 +15,8 @@ export type Replayer = {
   getCurrentTime(): number
   setConfig(config: { speed?: number; mouseTail?: MouseTail }): void
   on(event: "finish" | "resize" | "fullsnapshot-rebuilded", handler: () => void): void
+  /** Each event as the replayer casts it; casting its last one sets off "finish" 50 ms later (rrweb's cast function). */
+  on(event: "event-cast", handler: (event: ReplayEvent) => void): void
   addEvent(event: ReplayEvent): void
   readonly wrapper: HTMLElement
 }

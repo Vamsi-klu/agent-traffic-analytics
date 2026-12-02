@@ -33,6 +33,7 @@ The name, or the category when no product can be named, comes from attribute.py 
 
     decide(evidence, settings=None, lists_=None) -> verdict (a dict, below)
     needs_behavior(evidence, settings=None, lists_=None) -> (False, "bot" | "excluded") or (True, None)
+    exclusion(pages, settings) -> (pages left out, pages whose server half is not used, reasons), rule 0's indexes
     judge(evidence, raw=None, rrweb=None, model=None, settings=None, lists_=None) -> decide() after behavior.run()
 
 Evidence, one session, every layer's result already computed (nothing here reads the database or the network):
@@ -101,7 +102,7 @@ def needs_behavior(evidence, settings=None, lists_=None):
     """Whether the behaviour model should run: not for a session with no page left, nor for a Bot known by name."""
     settings = settings or load_settings()
     pages = evidence.get("pages") or []
-    if pages and len(_exclusion(pages, settings)[0]) == len(pages):
+    if pages and len(exclusion(pages, settings)[0]) == len(pages):
         return False, EXCLUDED
     if _is_bot(verdict_identity.identify(evidence, lists_, settings)):
         return False, BOT
@@ -122,7 +123,7 @@ def decide(evidence, settings=None, lists_=None):
     settings = settings or load_settings()
     lists_ = lists_ or lists.current()
     pages = evidence.get("pages") or []
-    dropped, no_server, reasons = _exclusion(pages, settings)
+    dropped, no_server, reasons = exclusion(pages, settings)
     if pages and len(dropped) == len(pages):
         return confidence.annotate(_excluded(reasons + [reason("exclude.all")]), evidence)
     env = evidence.get("env")  # None: the session recorded no environment signals (cake 0.3.x)
@@ -146,7 +147,7 @@ def _purpose(sec_purpose, settings):
     return found[-1] if found else None
 
 
-def _exclusion(pages, settings):
+def exclusion(pages, settings):
     """(pages left out, pages whose server half is not used, reasons): page indexes, as the hits count them."""
     dropped, no_server, reasons = set(), set(), []
     for index, page in enumerate(pages):
@@ -198,7 +199,9 @@ class _Case:
         self.identity, self.settings, self.lists = identity, settings, lists_
         self.result, self.assistive = evidence.get("behavior"), evidence.get("assistive")
         self.env_recorded = evidence.get("env") is not None
-        self.session_start = next((page.get("t") for page in evidence.get("pages") or [] if page.get("t")), None)
+        # when the session began: its earliest page (the page order follows page numbers, which a session begun on an
+        # open page starts again from 1 after it)
+        self.session_start = min((page["t"] for page in evidence.get("pages") or [] if page.get("t")), default=None)
         overruling = settings["overruling_kinds"]
         self.overruling = [h for h in hits if h.strength == HARD and h.kind in overruling]
         self.browsers = attribute.browser_rules(hits, lists_)  # they name where the page is open, never who acts
@@ -229,15 +232,15 @@ class _Case:
         return verdict_runs.long_runs(self.runs, who, self.settings["mixed"])
 
     def _classify(self):
-        identity, says_agent = self.identity, self.verdict == AGENT and not self.assistive
+        identity, says_agent, self.soft_ok = self.identity, self.verdict == AGENT and not self.assistive, False
         if self.assistive and self.verdict == AGENT:
             self.reasons.append(reason("behavior.assistive", PAGE, self.assistive))
         if _is_bot(identity):
             self.reasons.append(reason("behavior.not-run-bot"))
             return BOT, None, list(identity.evidence)
         # a soft trace counts with another trace that is not weak, or with agent behaviour (verdict_soft.py)
-        soft_ok = verdict_soft.counts(self.soft, self.overruling + self.present, says_agent, self.settings)
-        traces = self.present + (self.soft if soft_ok else [])
+        self.soft_ok = verdict_soft.counts(self.soft, self.overruling + self.present, says_agent, self.settings)
+        traces = self.present + (self.soft if self.soft_ok else [])
         self.traces = traces + self.browsers + self.namers  # what names the agent: a browser's rule, a name-only trace
         named = attribute.strong_name(identity, self.present, self.lists)
         if self.overruling or identity.status == IMPERSONATION or (identity.generic and not named):
@@ -259,8 +262,9 @@ class _Case:
 
     def _automated(self, named):
         """Rule 4's hard automation, an impersonated name or a tool anyone runs: behaviour does not overturn it."""
-        kinds = attribute.class_evidence(self.identity) + ["hard_env"] * bool(self.overruling)
-        if self.identity.generic and not self.identity.evidence:
+        evidence = attribute.class_evidence(self.identity)  # a browser's own name (Antigravity's) is none
+        kinds = evidence + ["hard_env"] * bool(self.overruling)
+        if self.identity.generic and not evidence:
             kinds.append("declared")
         row = attribute.row_of(named, self.identity, self.browsers, self.lists) or AUTOMATED_ROW
         if self.verdict == HUMAN:  # only the model's own conclusion is "judged the session human"
@@ -273,8 +277,8 @@ class _Case:
             return NOT_SURE, None, []
         if self.long_runs(HUMAN) and verdict == AGENT:  # beside a human's, a confirmed agent part that acted
             return (MIXED, AI_ROW, ["behavior"]) if self.long_runs(AGENT) else (HUMAN, None, ["behavior"])
-        if verdict == AGENT:
-            return AGENT, AI_ROW, ["behavior"]
+        if verdict == AGENT:  # an agent run that clicked or typed: scrolls and moves alone make none (O16 (b))
+            return (AGENT, AI_ROW, ["behavior"]) if verdict_runs.agent_acted(self.runs) else (NOT_SURE, None, [])
         if verdict == HUMAN or self.real_touch:  # the model judged nothing on a phone or tablet: no behaviour kind
             return HUMAN, None, ["behavior"] * (verdict == HUMAN)
         return (NOT_SURE if verdict == UNSURE else TOO_LITTLE), None, []
@@ -304,10 +308,12 @@ class _Case:
         out = [self._model_said(result)] + self._indicator_reasons(result)
         if self.cls == MIXED:
             start = self.session_start or min(r["start"] for r in self.runs)
-            out += [reason("behavior.handoff", PAGE, h["t"], to=h["to"], at=round((h["t"] - start) / MS_PER_S),
-                           **{"from": h["from"]}) for h in self.handoffs]
+            out += [reason("behavior.handoff", PAGE, h["t"], to=h["to"], at=max(0, int((h["t"] - start) // MS_PER_S)),
+                           **{"from": h["from"]}) for h in self.handoffs]  # whole seconds down, as markers.clock
         elif self.cls in (AGENT, HUMAN):
             out += verdict_runs.short_reasons(self.runs, self.cls, self.settings["mixed"])
+        elif self.cls == NOT_SURE and result["verdict"] == AGENT:
+            out += verdict_runs.unacted_reasons(self.runs, self.settings["mixed"])
         return out
 
     def _indicator_reasons(self, result):
@@ -342,13 +348,6 @@ def _confidence(case, settings):
     return levels[best]
 
 
-def _segments(case):
-    """The behaviour runs with "who" as the class decides it: an Agent's or a Human's decided runs are all theirs."""
-    whole = case.cls if case.cls in (AGENT, HUMAN) else None
-    return [{"who": whole if (whole and r["who"] != UNSURE) else r["who"], "model_who": r["who"], "start": r["start"],
-             "end": r["end"], "n": r["n"], "p": r["p"]} for r in case.runs]
-
-
 def _shares(segments):
     total = sum(s["n"] for s in segments)
     if not total:
@@ -361,7 +360,7 @@ def _layers(case):
     # an impersonated name (never an entry too) is an automation lying about what it is (rules 1 to 3): not a Bot
     name_state = (identity.entry["category"] if identity.entry and not identity.entry.get("browser")
                   else AGENT if identity.impersonating or identity.generic else NO_HIT)
-    counted = case.overruling or case.present or (case.soft and case.cls in (AGENT, MIXED))
+    counted = case.overruling or case.present or (case.soft and case.soft_ok)  # a name backs no soft trace
     environment = {"state": AGENT if counted else (UNSURE if case.soft else NO_HIT)}
     if not case.env_recorded:
         environment = {"state": OFF, "why": "not_recorded"}
@@ -380,17 +379,17 @@ def _layers(case):
 def _verdict(case, reasons, candidates, settings):
     naming, identity = case.naming, case.identity
     entry = naming.entry
-    segments = _segments(case) if case.cls != BOT else []
+    segments = verdict_runs.segments(case.runs, case.cls) if case.cls != BOT else []
     verification = None
     if identity.status == IMPERSONATION:
         verification = IMPERSONATION
     elif entry and identity.entry and entry["id"] == identity.entry["id"]:
         verification = SELF_REPORTED if (case.cls == BOT and identity.status != VERIFIED) else identity.status
-    judging = case.cls if case.cls != AGENT else ("agent_automated" if case.row == AUTOMATED_ROW else "agent_ai")
+    judging = case.cls if case.cls != AGENT else ("agent_automated" if case.naming.row == AUTOMATED_ROW else "agent_ai")
     operator = entry.get("operator") if entry else (identity.infrastructure or {}).get("operator")
     rank = {layer: i for i, layer in enumerate(LAYER_ORDER)}
     ordered = sorted(reasons, key=lambda r: (rank[r["layer"]], STRENGTH_ORDER.index(r.get("strength", HARD))))
-    return {"class": case.cls, "row": case.row if case.cls in (AGENT, MIXED) else None, "judging": judging,
+    return {"class": case.cls, "row": case.naming.row if case.cls in (AGENT, MIXED) else None, "judging": judging,
             "name": entry["id"] if entry else None, "display_name": entry["name"] if entry else None,
             "operator": operator, "kind": entry["kind"] if entry else None, "name_certainty": naming.certainty,
             "name_method": naming.method, "category": naming.category, "form": naming.form, "verification": verification,

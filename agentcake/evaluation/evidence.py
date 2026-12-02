@@ -14,27 +14,41 @@ Each builder runs the behaviour layer once (behavior.run, as verdict.judge does)
 take evidence away without judging the events again. keep() leaves out what a half did not read: the page half is
 cake.js (its environment signals, its User-Agent, the behaviour of its events); the collector half is the collect
 endpoint (its requests' headers and signatures, the network facts and the earlier visits of that network); the
-server half is the site's server (the page request's headers, signature and Sec-Purpose). Nothing here judges:
-verdict.decide() does, on what these return.
+server half is the site's server (the page request's headers, signature and Sec-Purpose). An environment rule holds
+only where every half it reads is kept (rule_halves: a rule may read the page's own facts beside its half's, as the
+referrer rule does). Nothing here judges: verdict.decide() does, on what these return.
 """
 import dataclasses
+import functools
 
-from agentcake.detect import behavior, env_rules, markers, model, verdict, verdict_identity, weak
+from agentcake.detect import (behavior, env_rules, markers, model, predicate, touch_device, verdict, verdict_identity,
+                               weak)
 
 PAGE, COLLECTOR, SERVER = "page", "collector", "server"
+# where in env_signals' dict each half's own facts are: the page request's under a page's nav, the upload requests'
+# under collect; every other signal is the page's own
+SIGNAL_HALVES = {"nav": SERVER, "collect": COLLECTOR}
+# a signal that compares two halves reads both: whether the uploads' User-Agent is the page's (env_signals._collect)
+COMPARED = {"collect.ua_as_page": {COLLECTOR, PAGE}}
 
 
 def from_signals(signals, raw=None, rrweb=None, mode="local", network=None, visits=(), signatures=None,
                  touch=False, page_times=None):
-    """page_times: when each of the signals' page views began (ms), in their order; default: page_starts(raw)."""
-    claims = verdict_identity.claims_from_signals(signals)
+    """page_times: when each of the signals' page views began (ms), in their order; default: page_starts(raw). A phone
+    or a tablet is one as the server reads it (agentcake/evidence.py): its environment records say so (touch_device),
+    with whether they fit a real one."""
     times = list(page_times if page_times is not None else page_starts(raw or []))
     pages = [dict(_page(page), **({"t": times[i]} if i < len(times) else {}))
              for i, page in enumerate(signals.get("pages") or [])]
+    left_out, no_server, _ = verdict.exclusion(pages, verdict.load_settings())  # rule 0, as the server reads names
+    claims = verdict_identity.claims_from_signals(signals, left_out, no_server)
     evidence = {"mode": mode, "pages": pages,
                 "user_agents": claims["user_agents"], "platform": claims["platform"],
                 "signatures": signatures or {}, "network": network, "rdns": None,
-                "env": env_rules.evaluate(signals), "marks": markers.turn_spans(signals), "touch": touch,
+                "env": env_rules.evaluate(signals), "marks": markers.turn_spans(signals),
+                "touch": touch or touch_device.claimed(signals.get("pages")),
+                "touch_fits": touch_device.fits(signals.get("pages")),
+                "touch_failed": touch_device.failed_checks(signals.get("pages")),
                 "visits": list(visits),
                 "weak": weak.facts(signals, (), raw or [])}  # no collect-request facts: a lab or recorder session
     return with_behaviour(evidence, raw, rrweb)
@@ -73,7 +87,7 @@ def keep(evidence, halves=None, layers=None):
             out.update(network=None, rdns=None, visits=[])
         if SERVER not in halves:
             out["pages"] = [{k: v for k, v in page.items() if k != "sp"} for page in evidence.get("pages") or []]
-        out["env"] = _env_from(evidence.get("env"), lambda hit: hit.half in halves)
+        out["env"] = _env_from(evidence.get("env"), lambda hit: rule_halves(hit.rule) <= halves)
     if layers is not None:
         layers = set(layers)
         if "name" not in layers:
@@ -92,9 +106,19 @@ def with_behaviour(evidence, raw, rrweb):
     evidence so the tables can judge it again with parts taken away."""
     needed, _ = verdict.needs_behavior(evidence)
     result = behavior.run(raw=raw, rrweb=rrweb, touch=evidence["touch"], turns=evidence.get("marks") or ()) \
-        if needed and (raw or rrweb) else None
+        if needed and (raw or rrweb or evidence["touch"]) else None  # a phone is said to be one with no events too
     assistive = behavior.assistive_signs(raw) if raw else None
     return dict(evidence, behavior=result, assistive=assistive)
+
+
+@functools.lru_cache(maxsize=None)
+def rule_halves(rule_id):
+    """The halves an environment rule reads: its own, and the half of each signal its match and report read (both of
+    a signal that compares two halves)."""
+    rule = env_rules.load_rules().rule(rule_id)
+    read = predicate.paths(rule.match) + list(rule.report)
+    return frozenset({rule.half}.union(*(COMPARED.get(path, {SIGNAL_HALVES.get(path.split(".")[0], PAGE)})
+                                         for path in read)))
 
 
 def _env_from(env, wanted):

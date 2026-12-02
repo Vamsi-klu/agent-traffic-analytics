@@ -108,6 +108,45 @@ class ReplayFallbackAndSignals(Recorded):
         self.assertEqual(row["pages"], 2)
         self.assertEqual(row["share"], {"human": 100, "agent": 0, "unsure": 0})
 
+    def test_idle_continuation_typing_from_the_replay_does_not_merge_across_a_route(self):
+        """Typing only the replay kept (a private field's keys never reach the raw stream) has no page view of its
+        own: a route between two keystrokes still ends the first typing action."""
+        rrweb = [{"type": 4, "timestamp": T0, "data": {"href": SITE + "/search"}},
+                 {"type": 3, "timestamp": T0 + 900, "data": {"source": 5, "id": 7, "text": "*", "userTriggered": True}},
+                 {"type": 3, "timestamp": T0 + 1_100, "data": {"source": 5, "id": 7, "text": "**", "userTriggered": True}}]
+        streams.append(self.con, "idle-typing", "rrweb", [(e["timestamp"], e) for e in rrweb], T0 + 2_000)
+        signals = [(T0, {"t": T0, "ty": "session", "why": "idle"}, PV),
+                   (T0, {"t": T0, "ty": "path", "p": "/search"}, PV),
+                   (T0 + 1_000, {"t": T0 + 1_000, "ty": "path", "p": "/checkout"}, PV)]
+        self.record("idle-typing", "human", views=[(PV, None, [(T0 + 2_000, "/checkout")])],
+                    signals=signals, last_ms=T0 + 2_000)
+        body = self.detail("idle-typing")
+        self.assertEqual(body["pages"], [page("/search", 0, 1_000, 1, "human"),
+                                         page("/checkout", 1_000, 1_000, 1, "human")])
+        self.assertEqual([(a["at_ms"], a["page"]) for a in body["actions"]], [(900, "/search"), (1_100, "/checkout")])
+
+    def test_replay_typing_around_a_pages_first_batch_is_one_action(self):
+        """The page's first known address (its first batch) starts the only page: input before it is on that page too,
+        so two keystrokes around it are one typing action."""
+        rrweb = [{"type": 4, "timestamp": T0, "data": {"href": SITE + "/search"}},
+                 {"type": 3, "timestamp": T0 + 900, "data": {"source": 5, "id": 7, "text": "*", "userTriggered": True}},
+                 {"type": 3, "timestamp": T0 + 1_100, "data": {"source": 5, "id": 7, "text": "**", "userTriggered": True}}]
+        streams.append(self.con, "first-batch", "rrweb", [(e["timestamp"], e) for e in rrweb], T0 + 2_000)
+        self.record("first-batch", "human", views=[(PV, None, [(T0 + 1_000, "/search")])], last_ms=T0 + 2_000)
+        self.assertEqual([(a["at_ms"], a["page"]) for a in self.detail("first-batch")["actions"]], [(900, "/search")])
+
+    def test_a_raw_record_whose_type_is_not_text_is_no_action(self):
+        """A client other than cake.js can send a raw record whose ty is a list; the collector keeps any record with a
+        time, and the judge's input leaves such a type out. The page and the list open, without it."""
+        self.record("odd-type", "human", views=[(PV, T0, [])], inputs=[(T0 + 200, "click", PV)], last_ms=T0 + 1_000)
+        streams.append(self.con, "odd-type", "raw", [(T0 + 500, {"t": T0 + 500, "ty": ["click"], "s": "#odd"}, PV)],
+                       T0 + 1_000)
+        self.con.commit()
+        body = self.detail("odd-type")
+        self.assertEqual([a["what"] for a in body["actions"]], ["Open /", "Click #target"])
+        listed = self.client.get("/api/sessions", range="all")
+        self.assertEqual(listed.status, 200, listed.body)
+
     def test_env_stream_is_read_once_per_tab_session(self):
         signals = [(T0, {"t": T0, "ty": "page", "n": 1, "p": "/"}, PV),
                    (T0 + 1_000, {"t": T0 + 1_000, "ty": "path", "p": "/pricing"}, PV)]

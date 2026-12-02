@@ -60,7 +60,7 @@
     "jump_px": 100,
     "teleport_share_above": 0.2,
     "kinds": {"active_move_rate": "motion", "teleport_clicks": "approach", "typing_cadence": "keys",
-              "fast_arrivals": "approach"}
+              "fast_arrivals": "approach", "quick_approaches": "approach"}
   },
   "cadence": {
     "_about": "Typing cadence (agentcake/detect/cadence.py; a lead from our bench of open-source detectors): isHumanCadence 1.5.1's score and class of a session's typing (github.com/RoloBits/isHumanCadence, commit 21b39ea3, MIT; THIRD_PARTY.md), every value its own, unchanged: weights from analyzer.ts DEFAULT_WEIGHTS, classes from index.ts DEFAULT_CLASSIFICATION_THRESHOLDS, the rest from analyzer.ts, anti-spoof.ts and observer.ts; window and min_samples are index.ts's DEFAULT_WINDOW_SIZE and DEFAULT_MIN_SAMPLES; fine_clock_ms is ours (the earlier key-hold attempt's: a coarse clock gives no evidence). neutral: a measure's score without enough samples. Measured with agentcake eval: on the lab it ends at bot for the four Claude in Chrome sessions and three of the ten human-like Playwright scripts; the recorder's eight people who typed 20 keys or more end at human, their lowest score 0.49; the CMU keystroke benchmark's 408 sittings of 51 people (Killourhy and Maxion 2009) never reach bot, their lowest score 0.356.",
@@ -90,6 +90,16 @@
     "fast_end_share": 0.2,
     "min_fast": 8,
     "fast_share_at_least": 0.5
+  },
+  "approach_speed": {
+    "_about": "Quick approaches (agentcake/detect/approach_speed.py; a mouse only, raw input or a replay): how fast the pointer covers a long way to what it presses. An aimed movement is found as for the arrivals (join_ms, press_within_ms), its moves after the previous press only; its travel starts at its last move within head_px of where it began, it is long from min_px between there and where the press was made, and its speed is that distance over the time from the start to the press. The check holds when at least min_quick long approaches come at quick_px_per_ms or faster and they are at least quick_share_at_least of the session's long approaches; fewer than min_quick long approaches are no evidence. Measured 2026-11-30 on the public human data sets (5,245 people: PSAI, CaptchaSolve30k, AdSERP, SapiMouse, Shen, DUX; KeyRecs and Ninawe have no long approaches): the highest share of long approaches at 3 px/ms or faster in a session with two of them was 0.10 (DUX), at 2.5 px/ms 0.15 and at 2 px/ms 0.27 (SapiMouse), so no person holds the check nor would at the next looser value of each number (2.5 px/ms, 2 approaches, a share of 0.4); the site owner's 10 recordings on the flower test shop peaked at 2.4 px/ms. Instinct's cloud computer (one session, 2026-11-30) made all 6 of its long approaches at 3.4 to 7.3 px/ms, as approach_speed.py measures its raw input; Muse's cloud browser stayed under 2.9 px/ms and Grok Bot's cloud computer passed in 1 of 26 runs. Measured again on 2026-12-01 with approach_speed.py as it is now: none of 8,623 sessions of people in the evaluation's human data sets holds the check, nor at the next looser values; on the test shop's runs of 2026-11-27 the numbers above for Muse, Grok Bot and the site owner are unchanged.",
+    "join_ms": 200,
+    "press_within_ms": 1500,
+    "head_px": 20,
+    "min_px": 300,
+    "quick_px_per_ms": 3.0,
+    "min_quick": 3,
+    "quick_share_at_least": 0.5
   },
   "timeline": {
     "_about": "Who did each action, the shares and the hand-offs: cake 0.3.4's per-action judge (tests/judge_0_3_4.py), ported to the raw-event format. An action is a click or an input; inputs less than input_merge_ms apart are one action. Features per action: moves_per_s (mousemoves since the previous action per second, the time at least min_span_s), moves_before_act (mousemoves in the window_ms before it), straight (end-to-end distance over path length of those moves, 1 below min_straight_moves moves), pause_s (seconds since the previous action), no_move_act (1 when at most one move came before it); each capped at caps. p_agent is the logistic of bias plus the weighted features, smoothed by the HMM below and labelled with labels. A run starts at the first event of its actor's first step: for a person, their pointer approach, events at most approach_pause_ms apart (features.json uses the same pause to end an approach). A hand-off is the new actor's first action from the new side's start on, an action as agentcake/data/actions.json defines one for the whole of AgentCake (a click, a key or typed input, a wheel, a scroll the visitor's own input caused; moving the pointer is none), and a run with none hands nothing over; the splices' truth (agentcake/evaluation/splice.py) counts the same events. Between two runs of different actors, the steps the smoothing left unsure go to the side their own scores make likeliest (timeline.handoffs: the maximum-likelihood point of one change, Hinkley 1970), with no parameter of its own; logit_limit bounds a score's log-odds there as in p_agent.",

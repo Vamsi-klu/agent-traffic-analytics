@@ -11,6 +11,7 @@ computer), with the credit DB-IP asks for when it shows a country of its databas
 why page views have no row, when some have none (api.en.json server_half).
 
     table(con, session_id, net_json, epoch, page_views) -> ServerHalf
+    signed(con, session_id) -> {page view}   the page views whose signed server half the session brought
     note(rows, page_views) -> why page views have no row, or None (a session of several tabs counts all of
                               theirs: session_tabs.py)
 """
@@ -32,11 +33,19 @@ def table(con, session_id, net_json, epoch, page_views):
     return {"pages": pages, "network": _network(net_json), "note": note(len(pages), page_views)}
 
 
+def signed(con, session_id):
+    """The page views this tab session brought a signed server half for (a token kept before 0.4.0 names none)."""
+    return {pv for (pv,) in con.execute("SELECT pv FROM srv WHERE session_id=? AND pv IS NOT NULL", (session_id,))}
+
+
 def note(rows, page_views):
-    """Why page views have no row (api.en.json server_half): none has one, or some have none; None when each has."""
+    """Why page views have no row (api.en.json server_half): none has one, or some have none; None when each has, and
+    when the session loaded no page (it only went on with pages open before it began: nothing to sign)."""
     said = words()["server_half"]
+    if not rows:
+        return said["none"] if page_views else None
     missing = page_views - rows
-    return said["none"] if not rows else said["some"].format(missing=missing, pages=page_views) if missing > 0 else None
+    return said["some"].format(missing=missing, pages=page_views) if missing > 0 else None
 
 
 def _page(epoch, page_ms, path, body, net_match, ua_match, lang_match, reuses):

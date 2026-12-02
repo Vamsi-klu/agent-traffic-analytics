@@ -8,8 +8,10 @@ records (env, auto, globals, cdp, frames, probes, botd, botscent, and the agent 
 markers.page_marks), the `r` raw input records and the `e` rrweb events, which keep the lab's field names. cake.js
 always watches the DOM, so a page view with raw records but no dom_add record had nothing added. `collect_requests`
 are the collect endpoint's facts of the upload requests ({"headers": [[name, value], ...] or {name: value},
-"ip_class": ...}); `page_requests` maps a page view id to the server half's facts of the request that opened that
-page ({"headers": ...}).
+"ip_class": ...}); `page_requests` maps a page view id to the facts of the request that opened that page: its server
+half's ({"headers": ...}) or, without one, the first matching row of an imported log ({"headers": ..., "logged":
+[name, ...]}, the headers its log format records). A header the request did not send is null; one the format does not
+record is left out, so the rules read it as unknown.
 
 from_lab reads the lab's reports in arrival order: env.js's load, probes, click and summary reports carry a `snap`
 (env, auto, botd); raw.js's meta, raw and rrweb reports carry `items` (with dom_add and geo, bs.js's lab_botscent
@@ -42,6 +44,7 @@ from collections import Counter, defaultdict, namedtuple
 from agentcake import addresses
 from agentcake.datafiles import load
 from agentcake.detect import hook_frames, markers
+from agentcake.detect.shapes import count, is_finite, list_of, object_of
 from agentcake.detect.env_rules import load_rules
 from agentcake.detect.input_signals import GEO_ITEM, GEO_LAYOUT, hidden_input, pointer_input
 
@@ -67,7 +70,7 @@ CAKE_AUTO_FIELDS = {"auto": ("globalsAtLoad", "errorStack", "docInterception"),
                     "globals": ("globalsAtEnd", "hookHits"),
                     "cdp": ("runtimeEnableLeak",),
                     "probes": ("permissions", "workerConsistency", "nativeTampering", "uaFullVersion", "systemFontNames")}
-CAKE_VISIT_RECORD = "frames"
+CAKE_VISIT_RECORD = "frames"  # never from a page the verdict's rule 0 leaves out (from_cake's left_out, evidence.py)
 CAKE_BOTSCENT_RECORD = "botscent"
 CAKE_PAGE_RECORD = "page"
 CAKE_RECORD_KEYS = ("t", "ty")
@@ -83,9 +86,9 @@ def _globals(scans):
     the group names found, so an empty scan reads as a known 'none found'."""
     found = defaultdict(list)
     for scan in scans:
-        for name, names in (scan or {}).items():
-            for item in names or []:
-                if item not in found[name]:
+        for name, names in object_of(scan).items():
+            for item in list_of(names):
+                if isinstance(item, str) and item not in found[name]:  # a scan finds names, nothing else
                     found[name].append(item)
             found.setdefault(name, [])
     out = {name: items for name, items in found.items() if not name.startswith(BOTD_PROP_PREFIX)}
@@ -107,11 +110,11 @@ def _auto(autos, frame_patterns):
         merged.pop(key, None)
     leaks = [auto["runtimeEnableLeak"] for auto in autos if isinstance(auto.get("runtimeEnableLeak"), dict)]
     if leaks:  # the probe runs in rounds; the report with the most rounds has seen the most
-        merged["runtimeEnableLeak"] = max(leaks, key=lambda leak: leak.get("rounds") or 0)
+        merged["runtimeEnableLeak"] = max(leaks, key=lambda leak: count(leak.get("rounds")))
     if "hookHits" in merged:  # only when the page's DOM methods were wrapped; flags and whose frames, not stacks
         hooks = []
         for auto in autos:
-            for hit in auto.get("hookHits") or []:
+            for hit in (hit for hit in list_of(auto.get("hookHits")) if isinstance(hit, dict)):
                 flags = {"fn": hit.get("fn"), **{f: hit.get(f) for f in HOOK_FLAGS},
                          **hook_frames.frames(hit.get("stack"), frame_patterns)}
                 if flags not in hooks:
@@ -123,7 +126,7 @@ def _auto(autos, frame_patterns):
 def _botscent(items):
     reasons = []
     for item in items:
-        for reason in item.get("reasons") or []:
+        for reason in list_of(item.get("reasons")):
             if reason not in reasons:
                 reasons.append(reason)
     last = items[-1]
@@ -177,7 +180,7 @@ def _observations(index, parts):
             out.append(_Size((index, 1, item.get("t") or 0), geometry.get("iw"), geometry.get("ih"),
                              geometry.get("oh")))
     for event in parts.rrweb:
-        data = event.get("data") or {}
+        data = object_of(event.get("data"))
         resize = event.get("type") == RRWEB_INCREMENTAL and data.get("source") == RRWEB_VIEWPORT_RESIZE
         if event.get("type") == RRWEB_META or resize:
             out.append(_Size((index, 1, event.get("timestamp") or 0), data.get("width"), data.get("height"), None))
@@ -186,23 +189,23 @@ def _observations(index, parts):
 
 def _changes(observations):
     """Each change of viewport size between one observation and the next (an outer-height change only when both
-    observations recorded the outer height)."""
+    observations recorded the outer height): sizes in numbers a float holds, any other value not recorded."""
     changes, previous = [], None
     for size in sorted(observations, key=lambda o: o.key):
-        if not isinstance(size.width, (int, float)) or not isinstance(size.height, (int, float)):
+        if not is_finite(size.width) or not is_finite(size.height):
             continue
         if previous is not None and (size.width, size.height) != (previous.width, previous.height):
             change = {"page": size.key[0], "dw": size.width - previous.width, "dh": size.height - previous.height,
                       "w": size.width, "h": size.height}
-            if size.outer is not None and previous.outer is not None:
+            if is_finite(size.outer) and is_finite(previous.outer):
                 change["doh"] = size.outer - previous.outer
             changes.append(change)
         previous = size
     return changes
 
 
-def _assemble(parts_per_page, collect_requests, settings):
-    """The signals dict from each page view's parts, in page order, and the upload requests."""
+def _assemble(parts_per_page, collect_requests, settings, left_out=()):
+    """The signals dict from each page view's parts, in page order, and the upload requests (left_out: indexes)."""
     pages, observations = [], []
     for index, parts in enumerate(parts_per_page):
         page = {"path": parts.path}
@@ -228,7 +231,8 @@ def _assemble(parts_per_page, collect_requests, settings):
         pages.append(page)
         observations += _observations(index, parts)
     signals = {"pages": pages}
-    page_agents = [p.env.get("userAgent") for p in parts_per_page if isinstance(p.env, dict) and p.env.get("userAgent")]
+    page_agents = [p.env["userAgent"] for i, p in enumerate(parts_per_page) if isinstance(p.env, dict) and i not in
+                   left_out and isinstance(p.env.get("userAgent"), str) and p.env["userAgent"]]
     collect = _collect(list(collect_requests), settings["network_headers"], page_agents)
     if collect is not None:
         signals["collect"] = collect
@@ -252,7 +256,7 @@ def _cake_page_views(batches):
     for pv, view in views.items():
         view.sort(key=lambda batch: batch.get("seq") or 0)
         signals = [record for batch in view for record in batch.get("x") or []]
-        number = next((r.get("n") for r in signals if r.get("ty") == CAKE_PAGE_RECORD and r.get("n") is not None),
+        number = next((r.get("n") for r in signals if r.get("ty") == CAKE_PAGE_RECORD and is_finite(r.get("n"))),
                       None)
         first_t = min((batch.get("t") or 0) for batch in view)
         ordered.append(((number is None, number or 0, first_t), pv, view, signals))
@@ -261,8 +265,8 @@ def _cake_page_views(batches):
 
 def _cake_parts(pv, view, signals, visit, page_requests):
     by_type = defaultdict(list)
-    for record in signals:
-        by_type[record.get("ty")].append(record)
+    for record in (record for record in signals if isinstance(record.get("ty"), str)):  # of a kind cake.js sends
+        by_type[record["ty"]].append(record)
     auto = {}
     for record_type, fields in CAKE_AUTO_FIELDS.items():
         for record in by_type[record_type]:
@@ -270,11 +274,11 @@ def _cake_parts(pv, view, signals, visit, page_requests):
     if "ipcFlooding" in visit:
         auto["ipcFlooding"] = visit["ipcFlooding"]
     if "iframeSharesRealm" in visit:  # the lab kept it inside nativeTampering
-        tampering = dict(auto.get("nativeTampering") or {})
+        tampering = dict(object_of(auto.get("nativeTampering")))
         tampering["iframeSharesRealm"] = visit["iframeSharesRealm"]
         auto["nativeTampering"] = tampering
     env_record = by_type["env"][-1] if by_type["env"] else None
-    env = env_record.get("env") if env_record else None
+    env = env_record.get("env") if env_record and isinstance(env_record.get("env"), dict) else None
     botd = by_type["botd"][-1] if by_type["botd"] else None
     raw = [record for batch in view for record in batch.get("r") or []]
     url = next((batch.get("u") for batch in view if batch.get("u")), None)
@@ -313,14 +317,14 @@ def _script_settings(views, names):
     return found
 
 
-def from_cake(batches, collect_requests=(), page_requests=None, settings=None):
-    """Signals of one visit (one `s`) from cake.js's batches (see the module docstring)."""
+def from_cake(batches, collect_requests=(), page_requests=None, settings=None, left_out=()):
+    """Signals of one visit (one `s`) from cake.js's batches (module docstring); no visit record from left_out."""
     settings = settings or load_rules().signals
     views = _cake_page_views(list(batches))
-    visit = next(({k: v for k, v in record.items() if k not in CAKE_RECORD_KEYS}
-                  for _, _, signals in views for record in signals if record.get("ty") == CAKE_VISIT_RECORD), {})
+    visit = next(({k: v for k, v in record.items() if k not in CAKE_RECORD_KEYS} for pv, _, signals in views
+                  if pv not in left_out for record in signals if record.get("ty") == CAKE_VISIT_RECORD), {})
     parts = [_cake_parts(pv, view, signals, visit, page_requests) for pv, view, signals in views]
-    signals = _assemble(parts, collect_requests, settings)
+    signals = _assemble(parts, collect_requests, settings, {i for i, (pv, _, _) in enumerate(views) if pv in left_out})
     script = _script_settings(views, settings["script_settings"])
     if script:
         signals["script_settings"] = script

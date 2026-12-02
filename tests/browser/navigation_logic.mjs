@@ -358,4 +358,43 @@ const cases = {}
   }
 }
 
+{ // 9. The route seen by the next replay record in the clock tick of the click that started it (a coarse clock):
+  // the path record comes one clock step after the click, so the click stays on the route it was made on
+  const p = makePage()
+  const clickT = T0 + 2000
+  p.setClock(clickT)
+  p.C.push('r', { t: clickT, ty: 'click', s: '#nav-link' })
+  p.location.pathname = '/app'
+  p.C.push('e', { type: 3, timestamp: clickT, data: { source: 0 } })
+  p.C.flush('timer')
+  cases.same_tick = { clickT, step: 1 / CFG.time_precision, batches: p.sent.map((s) => s.batch), faults: p.faults }
+}
+
+{ // 10. A record cake.js does not keep (over max_record_bytes) leaves the address of the batch a new session sends
+  // for the old one as it was when the last record was kept (docs/collect-format.md, u)
+  const p = makePage({ pathname: '/search', search: '?q=one' })
+  p.setClock(T0 + 3000)
+  p.C.push('r', { t: T0 + 3000, ty: 'click', s: '#result' })
+  p.location.search = '?q=two'
+  const limit = CFG.batch.max_record_bytes
+  CFG.batch.max_record_bytes = 200
+  p.C.push('e', { type: 3, timestamp: T0 + 3001, data: { source: 0, text: 'x'.repeat(400) } })
+  CFG.batch.max_record_bytes = limit
+  p.C.flush(CFG.session.flush_why)
+  cases.dropped_record_url = { batches: p.sent.map((s) => s.batch), faults: p.faults }
+}
+
+{ // 11. Two routes seen by replay records in the tick of the click that started the first keep their order
+  const p = makePage()
+  const clickT = T0 + 4000
+  p.setClock(clickT)
+  p.C.push('r', { t: clickT, ty: 'click', s: '#nav-link' })
+  p.location.pathname = '/b'
+  p.C.push('e', { type: 3, timestamp: clickT, data: { source: 0 } })
+  p.location.pathname = '/c'
+  p.C.push('e', { type: 3, timestamp: clickT, data: { source: 0 } })
+  p.C.flush('timer')
+  cases.two_routes_same_tick = { clickT, batches: p.sent.map((s) => s.batch), faults: p.faults }
+}
+
 process.stdout.write(JSON.stringify({ T0, gzipQuery: CFG.gzip_query, cases }))

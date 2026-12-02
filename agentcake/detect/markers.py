@@ -165,10 +165,11 @@ def page_marks(records, table=None, raw=(), until=None):
                       and isinstance(record.get("m"), str) and _time(record) is not None), key=_time)
     spans, shown = [], {}
     for record in changes:  # a repeated state (a copy, or a record out of turn) changes nothing
-        mark_id = record["m"]
-        if record.get("on") == SHOWN and mark_id not in shown:
+        mark_id, state = record["m"], record.get("on")
+        state = None if isinstance(state, bool) else state  # the format's 1 and 0; JSON's true is no 1
+        if state == SHOWN and mark_id not in shown:
             shown[mark_id] = _time(record)
-        elif record.get("on") == GONE and mark_id in shown:
+        elif state == GONE and mark_id in shown:
             spans.append(_span(table, mark_id, shown.pop(mark_id), _time(record)))
     spans += [_span(table, mark_id, began, None) for mark_id, began in shown.items()]
     return {"list": start.get("list"), "from": _time(start), "until": until, "hidden": _hidden(raw, until),
@@ -213,7 +214,8 @@ def turn_spans(signals, table=None):
     its end closed at its last record, and cut where that page was hidden. Sorted by their start. Each says whether it
     ended with its mark going away in sight ("went_off": the page view went on), rather than with its page view or
     where the page was hidden, when nothing was looked at: only then is its end the agent's turn ending, or the page
-    being left (the timeline tells the two apart by what came next)."""
+    being left (the timeline tells the two apart by what came next). Likewise "came_on": it began with its mark
+    appearing in sight, not where the page was shown again with the mark still on."""
     table = table or load_table()
     out = []
     for page in signals.get("pages") or []:
@@ -222,7 +224,8 @@ def turn_spans(signals, table=None):
             end = span["to"] if span["to"] is not None else marks.get("until")
             if span["kind"] not in table.turn_kinds or end is None:
                 continue
-            out += [dict(span, **{"from": begin, "to": finish, "went_off": span["to"] is not None and finish == end})
+            out += [dict(span, **{"from": begin, "to": finish, "went_off": span["to"] is not None and finish == end,
+                                  "came_on": begin == span["from"]})
                     for begin, finish in _without(span["from"], end, marks.get("hidden") or ())]
     return sorted(out, key=lambda span: span["from"])
 

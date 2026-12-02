@@ -168,7 +168,10 @@ def _split_target(target):
     if target.startswith("/"):
         path, mark, query = target.partition("?")
         return path, (query if mark else None)
-    parts = urllib.parse.urlsplit(target)
+    try:
+        parts = urllib.parse.urlsplit(target)
+    except ValueError as error:  # an unclosed IPv6 bracket, say: a target no signature base can hold
+        raise ComponentError(f"the request target {target!r} cannot be read") from error
     if not (parts.scheme and parts.netloc):
         raise ComponentError(f"the request target {target!r} has no path")
     return parts.path, (parts.query if "?" in target else None)

@@ -2,6 +2,8 @@
 
     check(node, data) -> Outcome(state, witness)     state: True (held), False (did not), None (input not recorded)
     validate(node, where)                           raises PredicateError on a malformed predicate
+    paths(node) -> [path]                           every path of the data it reads, each once, in order (inside
+                                                     `where`, after the list's own path)
 
 Grammar:
     {"path": "env.webdriver", "eq": true}       a test on one value; operators: eq ne in regex contains gt gte lt lte
@@ -20,6 +22,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import lru_cache
+
+from agentcake.detect.shapes import is_finite
 
 COMBINATORS = ("all", "any", "first", "not", "at_least", "some")
 OPERATORS = ("eq", "ne", "in", "regex", "contains", "gt", "gte", "lt", "lte", "nonempty", "exists")
@@ -129,7 +133,7 @@ def _transform(node, value, data):
         divisor = resolve(data, node["divide_by"])
         if divisor is MISSING:
             return _UNKNOWN
-        if not _is_number(value) or not _is_number(divisor) or divisor == 0:
+        if not is_finite(value) or not is_finite(divisor) or divisor == 0:  # a quotient a float holds
             return _NO
         value = value / divisor
     return value
@@ -208,6 +212,24 @@ def check(node, data):
     if "some" in node:
         return _some(node, data)
     return _leaf(node, data)
+
+
+def paths(node, prefix=""):
+    """Every path of the data a predicate reads, each once: its tests' paths and divide_by paths, and a `some`'s list
+    with the paths its `where` reads in each item after it (dom_add.tag); a test of the item itself reads the list."""
+    found = []
+    children = [node[key] for key in ("not",) if key in node]
+    children += [child for key in ("all", "any", "first", "of") for child in node.get(key) or ()]
+    if "some" in node:
+        inner = f"{prefix}{node['some']}"
+        found.append(inner)
+        found += paths(node["where"], inner + ".")
+    for key in ("path", "divide_by"):
+        if node.get(key):
+            found.append(prefix + node[key])
+    for child in children:
+        found += paths(child, prefix)
+    return list(dict.fromkeys(found))
 
 
 def validate(node, where):

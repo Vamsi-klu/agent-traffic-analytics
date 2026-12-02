@@ -14,6 +14,7 @@ the visitor's own inputs (definition "caused_by") came at most "cause_ms" before
 import bisect
 
 from agentcake import datafiles
+from agentcake.detect import features
 
 DEFINITION_FILE = "data/actions.json"
 
@@ -27,8 +28,9 @@ def found(events, definition=None):
     """The events that are the visitor's actions, in time order, each with its kind (see the module docstring)."""
     definition = definition or load()
     kinds, needs_cause = definition["kinds"], set(definition["needs_cause"])
-    events = sorted(events, key=lambda e: e["t"])
-    causes = [e["t"] for e in events if e.get("ty") in definition["caused_by"]]
+    events = features.visitor_events(sorted(events, key=lambda e: e["t"]))  # none a page's own script dispatched
+    causes = [e["t"] for e in features.visitor_input(events)  # a script's press moves the page, not the visitor
+              if e.get("ty") in definition["caused_by"]]
     out = []
     for event in events:
         kind = kinds.get(event.get("ty"))

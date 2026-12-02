@@ -74,7 +74,8 @@ class Turns(unittest.TestCase):
         # the agent's first action once lit is its first click; the jump onto the target 5 ms before is no action
         self.assertEqual((to_agent["t"], to_agent["marker"]), (15000, {"id": WORKING, "t": 12000}))
         self.assertEqual(result["runs"][1]["start"], 14995, "the agent's run still begins at its first input")
-        self.assertEqual((to_human["t"], to_human["marker"]), (32000, {"id": WORKING, "t": 26000}))
+        self.assertEqual(to_human["t"], 32000)
+        self.assertNotIn("marker", to_human, "the span does not say its mark went away in sight (went_off): below")
         self.assertEqual(result["marks"], [turn(12000, 26000)])
 
     def test_an_agent_that_scrolls_before_its_first_click_takes_over_at_its_first_scroll(self):
@@ -99,6 +100,17 @@ class Turns(unittest.TestCase):
         events = clicks(hand_click, 5000, 10000, 30000, 35000)
         result = timeline.build(events, turns=[turn(15000, 25000)])
         self.assertEqual([e for e in result["evidence"] if e["kind"] == "turn"], [])
+
+    def test_a_span_the_page_view_closed_gives_its_hand_off_no_moment_the_indicator_went_off(self):
+        """Its end is where the page was hidden or left (went_off false): nobody saw the indicator go off then."""
+        events = clicks(hand_click, 5000, 10000) + clicks(jump_click, 15000, 20000, 25000) + \
+            clicks(hand_click, 32000, 37000)
+        for span, moment in ((dict(turn(12000, 26000), went_off=False), None),
+                             (dict(turn(12000, 26000), went_off=True), {"id": WORKING, "t": 26000})):
+            with self.subTest(went_off=span["went_off"]):
+                to_agent, to_human = timeline.build(events, turns=[span])["handoffs"]
+                self.assertEqual((to_agent["t"], to_agent["marker"]), (15000, {"id": WORKING, "t": 12000}))
+                self.assertEqual(to_human.get("marker"), moment)
 
     def test_a_hand_off_the_indicator_did_not_see_has_no_moment(self):
         events = clicks(jump_click, 5000, 10000, 15000) + clicks(hand_click, 25000, 30000, 35000)
@@ -186,6 +198,8 @@ class IndicatorTail(unittest.TestCase):
         events = clicks(hand_click, 10000, 15000, 20000) + moves + clicks(hand_click, 35000, 40000)
         result = timeline.build(events, turns=[went_off(27000, 30000)])
         self.assertEqual({a["who"] for a in result["actions"]}, {"human"})
+        self.assertEqual(result["marks"][0]["held_to"], 27000,
+                         "the cutoff it says is no earlier than the light was seen (Codex review, round 6)")
         self.assertEqual([e for e in result["evidence"] if e["kind"] == "turn"], [], "no lit step of the agent's")
 
 
@@ -225,11 +239,12 @@ class ThroughTheVerdict(unittest.TestCase):
                                        "actions.")
         self.assertEqual(said["grade"], markers.load_table().markers[WORKING]["grade"])
 
-    def test_without_the_indicator_the_host_alone_needs_company(self):
+    def test_without_the_indicator_the_host_alone_makes_no_agent(self):
+        # the extension's host only names an agent another layer found (a weak trace: the owner's O9 (b))
         evidence, events = hand_off_session(indicator=False)
         result = verdict.judge(evidence, raw=events)
         self.assertEqual((result["class"], result["handoffs"]), ("human", []))
-        self.assertIn("env.soft-alone", [r["id"] for r in result["reasons"]])
+        self.assertIn("env.ext.closed-shadow-host", [r["id"] for r in result["reasons"]])
 
     def test_a_human_who_took_over_before_the_indicator_went_off_is_told_apart_in_the_reasons(self):
         # the person clicks under the lit indicator's last seconds, then goes on after it went off at 40 s

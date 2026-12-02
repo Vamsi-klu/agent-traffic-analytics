@@ -21,7 +21,10 @@ C.navigation = {
   },
   /** A path record when the path changed since the last page view. `at`: a raw event's timestamp, bounded to
    * [since, now] and strictly after any raw input seen on the previous path, so the path record neither lands after
-   * the event that triggered it nor steals an event from the previous route. */
+   * the event that triggered it nor steals an event from the previous route. Without a usable `at` it is now (never
+   * before the last path record, so routes keep their order), or one clock step after that raw input while the clock
+   * still shows its time (a coarse clock: a click whose handler changes the path, seen by the next replay record in
+   * the same tick, stays on its own route). */
   check: function (at) {
     if (path === null) return
     if (location.pathname === path) {
@@ -30,9 +33,15 @@ C.navigation = {
     }
     path = location.pathname
     var now = C.now()
-    var t = typeof at === 'number' && at >= since && at > lastRaw && at <= now ? at : now
+    var t = typeof at === 'number' && at >= since && at > lastRaw && at <= now ? at : Math.max(now, since)
+    if (t <= lastRaw) t = C.round(lastRaw + 1 / CFG.time_precision)
     since = t
     lastRaw = typeof at === 'number' && at >= 0 && at <= now ? at : -1
     C.push('x', { t: t, ty: CFG.navigation.record, p: path })
+  },
+  /** The time of the last path record (or of the page view's start): a batch is never timed before it (transport.js),
+   * so the batch that carries a new address does not open it before its path record. */
+  last: function () {
+    return since
   }
 }
